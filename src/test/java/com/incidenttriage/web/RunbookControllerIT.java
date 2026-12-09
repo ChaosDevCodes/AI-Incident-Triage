@@ -48,7 +48,7 @@ class RunbookControllerIT {
                 .andExpect(jsonPath("$.id").isNotEmpty())
                 .andExpect(jsonPath("$.title").value("Zookeeper quorum loss"))
                 .andExpect(jsonPath("$.filename").value("zk-quorum.md"))
-                .andExpect(jsonPath("$.chunkCount", greaterThanOrEqualTo(2)))
+                .andExpect(jsonPath("$.chunkCount", greaterThanOrEqualTo(1)))
                 .andReturn().getResponse().getContentAsString();
         UUID runbookId = UUID.fromString(JsonPath.read(body, "$.id"));
 
@@ -58,7 +58,7 @@ class RunbookControllerIT {
 
         assertThat(asRunbook).isNotEmpty();
         assertThat(asRunbook.get(0).refId()).isEqualTo(runbookId);
-        assertThat(asRunbook.get(0).content()).contains("Symptoms");
+        assertThat(asRunbook.get(0).content()).contains("Symptoms").contains("Mitigation"); // small sections stay together
         assertThat(asIncident).noneMatch(m -> m.refId().equals(runbookId));
     }
 

@@ -44,7 +44,7 @@ class RunbookServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new RunbookService(repository, vectorIndex, new MarkdownChunker(new ChunkingProperties(500, 50)));
+        service = new RunbookService(repository, vectorIndex, new MarkdownChunker(new ChunkingProperties(100, 20)));
     }
 
     @Test

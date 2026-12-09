@@ -30,7 +30,8 @@ class MarkdownChunkerTest {
                 Restart the service and raise the pool size.
                 """;
 
-        List<RunbookChunk> chunks = chunker(500, 50).chunk(md);
+        // max 100: each section fits alone (~55-65 chars) but the two together (~120) do not, so they stay separate
+        List<RunbookChunk> chunks = chunker(100, 20).chunk(md);
 
         assertThat(chunks).hasSize(2);
         assertThat(chunks).extracting(RunbookChunk::index).containsExactly(0, 1);
@@ -41,11 +42,56 @@ class MarkdownChunkerTest {
 
     @Test
     void textBeforeTheFirstHeadingBecomesAChunkWithNoHeading() {
-        List<RunbookChunk> chunks = chunker(500, 50).chunk("Intro paragraph.\n\n## A\nbody of a");
+        // max 30: "Intro paragraph." (16) and "## A\nbody of a" (14) do not fit together (16 + 2 + 14 = 32)
+        List<RunbookChunk> chunks = chunker(30, 5).chunk("Intro paragraph.\n\n## A\nbody of a");
 
         assertThat(chunks).hasSize(2);
         assertThat(chunks.get(0).heading()).isNull();
         assertThat(chunks.get(0).text()).isEqualTo("Intro paragraph.");
+    }
+
+    @Test
+    void smallConsecutiveSectionsAreMergedIntoOneChunkSoSymptomsAndFixStayTogether() {
+        String md = """
+                # Pool exhaustion
+
+                ## Symptoms
+                Requests time out waiting for a connection.
+
+                ## Mitigation
+                Restart the service and raise the pool size.
+                """;
+
+        List<RunbookChunk> chunks = chunker(500, 50).chunk(md);
+
+        assertThat(chunks).hasSize(1);
+        assertThat(chunks.get(0).heading()).isEqualTo("Symptoms / Mitigation");
+        assertThat(chunks.get(0).text()).contains("## Symptoms").contains("waiting for a connection")
+                .contains("## Mitigation").contains("raise the pool size");
+        assertThat(chunks.get(0).text().length()).isLessThanOrEqualTo(500);
+    }
+
+    @Test
+    void mergingStopsWhenTheNextSectionWouldExceedTheMaxSize() {
+        String md = "## One\n" + "a".repeat(40) + "\n\n## Two\n" + "b".repeat(40) + "\n\n## Three\n" + "c".repeat(40);
+
+        List<RunbookChunk> chunks = chunker(110, 10).chunk(md);
+
+        // One (47) + Two (47) = 96 fits; adding Three (51) would exceed 110
+        assertThat(chunks).extracting(RunbookChunk::heading).containsExactly("One / Two", "Three");
+        assertThat(chunks).allSatisfy(c -> assertThat(c.text().length()).isLessThanOrEqualTo(110));
+    }
+
+    @Test
+    void aSectionThatNeedsSplittingIsNotMergedWithItsNeighbours() {
+        String md = "## Short\nsmall body\n\n## Long\n" + numberedWords(60) + "\n\n## After\ntiny";
+
+        List<RunbookChunk> chunks = chunker(100, 20).chunk(md);
+
+        assertThat(chunks.get(0).heading()).isEqualTo("Short");
+        assertThat(chunks).filteredOn(c -> "Long".equals(c.heading())).hasSizeGreaterThan(1)
+                .allSatisfy(c -> assertThat(c.text()).doesNotContain("small body").doesNotContain("tiny"));
+        assertThat(chunks.get(chunks.size() - 1).heading()).isEqualTo("After");
     }
 
     @Test

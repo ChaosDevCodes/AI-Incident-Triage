@@ -7,12 +7,14 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 /**
- * Splits a runbook into chunks for embedding: first at markdown headings, then (for sections that are still
- * too long) with a sliding window that overlaps and only cuts at whitespace.
+ * Splits a runbook into chunks for embedding: first at markdown headings; small neighbouring sections are packed
+ * together up to the size limit; sections that are too long are cut with a sliding window that overlaps and only
+ * breaks at whitespace.
  */
 @Component
 public class MarkdownChunker {
 
+    private static final String SEPARATOR = "\n\n";
     private static final Pattern HEADING = Pattern.compile("^#{1,6}\\s+(\\S.*)$");
 
     private record Section(String headingLine, String heading, String body) {
@@ -31,17 +33,49 @@ public class MarkdownChunker {
             return List.of();
         }
         List<RunbookChunk> chunks = new ArrayList<>();
+        StringBuilder packed = new StringBuilder();
+        List<String> packedHeadings = new ArrayList<>();
+
         for (Section section : splitIntoSections(content)) {
             String body = section.body().trim();
             if (body.isEmpty()) {
                 continue; // a heading with nothing under it carries no information
             }
             String prefix = section.headingLine() == null ? "" : section.headingLine() + "\n";
-            for (String piece : window(body)) {
-                chunks.add(new RunbookChunk(chunks.size(), section.heading(), prefix + piece));
+            String unit = prefix + body;
+
+            if (unit.length() > maxChars) {
+                // Too long for one chunk: emit what we have packed, then split this section on its own.
+                flush(chunks, packed, packedHeadings);
+                for (String piece : window(body)) {
+                    chunks.add(new RunbookChunk(chunks.size(), section.heading(), prefix + piece));
+                }
+                continue;
+            }
+            // Pack small sections together (e.g. "Symptoms" + "Mitigation") so a retrieved chunk carries the fix too.
+            if (!packed.isEmpty() && packed.length() + SEPARATOR.length() + unit.length() > maxChars) {
+                flush(chunks, packed, packedHeadings);
+            }
+            if (!packed.isEmpty()) {
+                packed.append(SEPARATOR);
+            }
+            packed.append(unit);
+            if (section.heading() != null) {
+                packedHeadings.add(section.heading());
             }
         }
+        flush(chunks, packed, packedHeadings);
         return chunks;
+    }
+
+    private static void flush(List<RunbookChunk> chunks, StringBuilder packed, List<String> headings) {
+        if (packed.isEmpty()) {
+            return;
+        }
+        String heading = headings.isEmpty() ? null : String.join(" / ", headings);
+        chunks.add(new RunbookChunk(chunks.size(), heading, packed.toString()));
+        packed.setLength(0);
+        headings.clear();
     }
 
     private List<Section> splitIntoSections(String content) {

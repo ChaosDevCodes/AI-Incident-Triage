@@ -1,0 +1,65 @@
+{
+  "_comment": "Synthetic data only. Five failure categories (A-E), two differently-worded incidents each. Each incident's known similar partner is the other one of its pair.",
+  "incidents": [
+    {"key": "A1", "pair": "A", "service": "orders-api", "severity": "HIGH",
+     "title": "Checkout requests failing: database connection pool exhausted",
+     "logText": "2024-05-01T09:00:01.100Z ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms (total=50, active=50, idle=0, waiting=37)",
+     "stackTrace": "java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available\n\tat com.zaxxon.orders.OrderRepository.findById(OrderRepository.java:42)"},
+    {"key": "A2", "pair": "A", "service": "billing-svc", "severity": "HIGH",
+     "title": "Invoice generation hangs: cannot get JDBC connection, pool exhausted",
+     "logText": "2024-06-12 17:45:59,900 ERROR Unable to acquire JDBC connection: HikariPool-2 - Connection is not available, request timed out; connection pool exhausted, 40 active 0 idle",
+     "stackTrace": "java.sql.SQLTransientConnectionException: HikariPool-2 - Connection is not available\n\tat com.zaxxon.billing.InvoiceDao.save(InvoiceDao.java:88)"},
+
+    {"key": "B1", "pair": "B", "service": "payments-processor", "severity": "MEDIUM",
+     "title": "Consumer lag growing on payments-events topic",
+     "logText": "2024-05-02T11:00:00Z WARN kafka consumer group payments-processor lag 250000 on partition 3, rebalance in progress, max.poll.interval.ms exceeded",
+     "stackTrace": null},
+    {"key": "B2", "pair": "B", "service": "order-projector", "severity": "MEDIUM",
+     "title": "Order events processing delayed, consumer group falling behind",
+     "logText": "2024-07-20T03:15:30Z ERROR consumer group order-projector lag increasing on partition 7; CommitFailedException: poll interval exceeded, rebalance triggered",
+     "stackTrace": "org.apache.kafka.clients.consumer.CommitFailedException: Commit cannot be completed since the group has already rebalanced"},
+
+    {"key": "C1", "pair": "C", "service": "search-indexer", "severity": "CRITICAL",
+     "title": "Search indexer crashed with OutOfMemoryError",
+     "logText": "2024-05-03T22:10:00Z FATAL java.lang.OutOfMemoryError: Java heap space during lucene segment merge, heap usage 98 percent, GC overhead",
+     "stackTrace": "java.lang.OutOfMemoryError: Java heap space\n\tat org.apache.lucene.index.SegmentMerger.merge(SegmentMerger.java:201)"},
+    {"key": "C2", "pair": "C", "service": "report-generator", "severity": "HIGH",
+     "title": "Report generator pod OOMKilled",
+     "logText": "2024-08-09T14:00:00Z container killed OOMKilled; java.lang.OutOfMemoryError: Java heap space while building export, GC overhead limit exceeded",
+     "stackTrace": "java.lang.OutOfMemoryError: GC overhead limit exceeded\n\tat com.zaxxon.reports.ExportBuilder.build(ExportBuilder.java:310)"},
+
+    {"key": "D1", "pair": "D", "service": "cart-service", "severity": "HIGH",
+     "title": "NullPointerException in checkout when applying coupon",
+     "logText": "2024-05-04T08:30:00Z ERROR java.lang.NullPointerException: Cannot invoke Coupon.getDiscount() because coupon is null in PricingService.applyCoupon",
+     "stackTrace": "java.lang.NullPointerException: Cannot invoke \"Coupon.getDiscount()\" because \"coupon\" is null\n\tat com.zaxxon.cart.PricingService.applyCoupon(PricingService.java:117)"},
+    {"key": "D2", "pair": "D", "service": "cart-service", "severity": "MEDIUM",
+     "title": "Cart total calculation fails for guest users with NullPointerException",
+     "logText": "2024-09-15T19:20:00Z ERROR NullPointerException: Cannot invoke Coupon.getDiscount() because the return value of CartSession.getCoupon() is null in PricingService.applyCoupon",
+     "stackTrace": "java.lang.NullPointerException\n\tat com.zaxxon.cart.PricingService.applyCoupon(PricingService.java:121)"},
+
+    {"key": "E1", "pair": "E", "service": "api-gateway", "severity": "CRITICAL",
+     "title": "Gateway 504 errors cascading from slow inventory service",
+     "logText": "2024-05-05T13:00:00Z ERROR upstream request timeout 504: inventory-service read timed out after 5000ms, circuit breaker open, retries exhausted",
+     "stackTrace": null},
+    {"key": "E2", "pair": "E", "service": "catalog-web", "severity": "HIGH",
+     "title": "Catalog page returns 504 because pricing dependency is slow",
+     "logText": "2024-10-01T06:45:00Z ERROR ReadTimeoutException calling pricing-service after 5000ms; circuit breaker opened, retry budget exhausted, upstream timeout 504",
+     "stackTrace": "io.netty.handler.timeout.ReadTimeoutException"}
+  ],
+  "runbooks": [
+    {"filename": "db-connection-pool.md",
+     "content": "# Database connection pool exhaustion\n\n## Symptoms\nRequests time out waiting for a database connection. HikariPool reports Connection is not available and the pool is exhausted with all connections active.\n\n## Mitigation\nFind long running queries holding connections, add a statement timeout, then raise the pool size carefully and restart the service."},
+    {"filename": "kafka-consumer-lag.md",
+     "content": "# Kafka consumer lag\n\n## Symptoms\nThe consumer group lag grows on one or more partitions and rebalances repeat because the poll interval is exceeded.\n\n## Mitigation\nReduce max poll records, raise max.poll.interval.ms, scale out consumers and check for slow message handlers."},
+    {"filename": "jvm-out-of-memory.md",
+     "content": "# JVM out of memory\n\n## Symptoms\nThe service crashes with java.lang.OutOfMemoryError Java heap space or the container is OOMKilled after GC overhead grows.\n\n## Mitigation\nTake a heap dump, find the largest retained objects, raise the heap limit as a stopgap and fix the leak or unbounded cache."}
+  ],
+  "runbookQueries": [
+    {"title": "Checkout slow, cannot get database connection from the pool",
+     "logText": "HikariPool Connection is not available, pool exhausted, all connections active", "expectedRunbook": "Database connection pool exhaustion"},
+    {"title": "Consumer group lag keeps growing and rebalances repeat",
+     "logText": "consumer group lag grows on partition, rebalance because poll interval exceeded", "expectedRunbook": "Kafka consumer lag"},
+    {"title": "Worker crashed with OutOfMemoryError Java heap space",
+     "logText": "java.lang.OutOfMemoryError Java heap space, container OOMKilled, GC overhead", "expectedRunbook": "JVM out of memory"}
+  ]
+}
