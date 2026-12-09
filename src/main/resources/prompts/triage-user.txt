@@ -1,0 +1,18 @@
+## CURRENT INCIDENT
+Service: {{service}}
+Severity: {{severity}}
+Title: {{title}}
+
+Logs:
+{{logs}}
+
+Stack trace:
+{{stackTrace}}
+
+## CONTEXT: SIMILAR PAST INCIDENTS
+{{pastIncidents}}
+
+## CONTEXT: RUNBOOK EXCERPTS
+{{runbooks}}
+
+Respond with the JSON object now.

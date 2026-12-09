@@ -1,0 +1,5 @@
+
+
+---
+Your previous reply was rejected: {{problem}}.
+Reply again with ONLY the JSON object in the required shape. Use only ids that appear in the CONTEXT headers.

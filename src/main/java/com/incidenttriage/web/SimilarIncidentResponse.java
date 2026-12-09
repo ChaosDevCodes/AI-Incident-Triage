@@ -2,7 +2,7 @@ package com.incidenttriage.web;
 
 import com.incidenttriage.domain.IncidentStatus;
 import com.incidenttriage.domain.Severity;
-import com.incidenttriage.service.SimilarIncident;
+import com.incidenttriage.domain.SimilarIncident;
 import java.util.UUID;
 
 /** A similar past incident with its cosine similarity score (rounded to 4 decimals). */

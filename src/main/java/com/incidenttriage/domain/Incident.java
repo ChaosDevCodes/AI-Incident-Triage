@@ -44,6 +44,12 @@ public class Incident {
     @Column(nullable = false)
     private Instant createdAt;
 
+    private String rootCause;
+
+    private String resolutionFix;
+
+    private Instant resolvedAt;
+
     protected Incident() {
         // required by JPA
     }
@@ -61,6 +67,17 @@ public class Incident {
         this.createdAt = Instant.now();
     }
 
+    /** Records the actual root cause and fix. Future triage of similar incidents will cite them. */
+    public void resolve(String rootCause, String resolutionFix) {
+        if (status == IncidentStatus.RESOLVED) {
+            throw new IllegalStateException("Incident " + id + " is already resolved");
+        }
+        this.rootCause = rootCause;
+        this.resolutionFix = resolutionFix;
+        this.status = IncidentStatus.RESOLVED;
+        this.resolvedAt = Instant.now();
+    }
+
     public UUID getId() { return id; }
     public String getService() { return service; }
     public Severity getSeverity() { return severity; }
@@ -70,4 +87,7 @@ public class Incident {
     public String getNormalizedText() { return normalizedText; }
     public IncidentStatus getStatus() { return status; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getRootCause() { return rootCause; }
+    public String getResolutionFix() { return resolutionFix; }
+    public Instant getResolvedAt() { return resolvedAt; }
 }
