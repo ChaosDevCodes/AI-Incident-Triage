@@ -4,6 +4,7 @@ import com.incidenttriage.domain.IncidentStatus;
 import com.incidenttriage.domain.Severity;
 import com.incidenttriage.service.IncidentFilter;
 import com.incidenttriage.service.IncidentService;
+import com.incidenttriage.service.SimilarityService;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -26,15 +27,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class IncidentController {
 
     private final IncidentService incidentService;
+    private final SimilarityService similarityService;
 
-    public IncidentController(IncidentService incidentService) {
+    public IncidentController(IncidentService incidentService, SimilarityService similarityService) {
         this.incidentService = incidentService;
+        this.similarityService = similarityService;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public IncidentResponse create(@Valid @RequestBody CreateIncidentRequest request) {
-        return IncidentResponse.from(incidentService.submit(request.toCommand()).incident());
+    public IncidentCreatedResponse create(@Valid @RequestBody CreateIncidentRequest request) {
+        return IncidentCreatedResponse.from(incidentService.submit(request.toCommand()));
     }
 
     @GetMapping
@@ -51,5 +54,11 @@ public class IncidentController {
     @GetMapping("/{id}")
     public IncidentResponse get(@PathVariable UUID id) {
         return IncidentResponse.from(incidentService.get(id));
+    }
+
+    /** Similar past incidents only. No LLM involved: just one embedding + one vector query. */
+    @GetMapping("/{id}/similar")
+    public List<SimilarIncidentResponse> similar(@PathVariable UUID id) {
+        return similarityService.findSimilarTo(id).stream().map(SimilarIncidentResponse::from).toList();
     }
 }
