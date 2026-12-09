@@ -10,12 +10,12 @@ describe('App', () => {
     }).compileComponents();
   });
 
-  it('shows the product name and navigation to the list and the new-incident form', async () => {
+  it('shows the product name and navigation to the list, the new-incident form and the import page', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('header .brand')?.textContent).toContain('Incident Triage');
     const links = Array.from(el.querySelectorAll('header nav a')).map((a) => a.getAttribute('href'));
-    expect(links).toEqual(['/incidents', '/incidents/new']);
+    expect(links).toEqual(['/incidents', '/incidents/new', '/incidents/import']);
   });
 });

@@ -74,3 +74,25 @@ export interface ResolveIncidentRequest {
   rootCause: string;
   fix: string;
 }
+
+/** Report returned by POST /api/incidents/import. imported + duplicates + skipped = totalRows. */
+export interface ImportResult {
+  dryRun: boolean;
+  totalRows: number;
+  /** stored (or, for a dry run, would be stored) */
+  imported: number;
+  /** of those, rows that carried a root cause and fix */
+  resolved: number;
+  /** already in the database or repeated in the file */
+  duplicates: number;
+  skipped: number;
+  /** saved but not embedded because the embedding model failed mid-import */
+  notIndexed: number;
+  errors: ImportRowError[];
+}
+
+export interface ImportRowError {
+  /** 1-based data row, the header line is not counted */
+  row: number;
+  message: string;
+}

@@ -10,6 +10,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
       <nav>
         <a routerLink="/incidents" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Incidents</a>
         <a routerLink="/incidents/new" routerLinkActive="active">New incident</a>
+        <a routerLink="/incidents/import" routerLinkActive="active">Import</a>
       </nav>
     </header>
     <main>

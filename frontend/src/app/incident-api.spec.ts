@@ -53,4 +53,23 @@ describe('IncidentApi', () => {
     api.similar('abc').subscribe();
     http.expectOne('/api/incidents/abc/similar').flush([]);
   });
+
+  it('uploads the file as multipart form data with the dryRun flag', () => {
+    const file = new File(['service,severity,title\na,HIGH,t\n'], 'incidents.csv', { type: 'text/csv' });
+    api.importFile(file, true).subscribe();
+    const req = http.expectOne((r) => r.url === '/api/incidents/import');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.params.get('dryRun')).toBe('true');
+    expect(req.request.body instanceof FormData).toBeTrue();
+    expect((req.request.body as FormData).get('file')).toEqual(jasmine.any(File));
+    expect(((req.request.body as FormData).get('file') as File).name).toBe('incidents.csv');
+    req.flush({});
+  });
+
+  it('sends dryRun=false for a real import', () => {
+    api.importFile(new File(['x'], 'a.json'), false).subscribe();
+    const req = http.expectOne((r) => r.url === '/api/incidents/import');
+    expect(req.request.params.get('dryRun')).toBe('false');
+    req.flush({});
+  });
 });

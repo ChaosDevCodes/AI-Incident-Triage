@@ -6,6 +6,7 @@ import {
   CreateIncidentRequest,
   Incident,
   IncidentCreated,
+  ImportResult,
   IncidentFilters,
   ResolveIncidentRequest,
   SimilarIncident,
@@ -45,5 +46,17 @@ export class IncidentApi {
 
   resolve(id: string, request: ResolveIncidentRequest): Observable<Incident> {
     return this.http.post<Incident>(`${this.base}/incidents/${id}/resolution`, request);
+  }
+
+  /**
+   * Uploads a CSV or JSON file of incidents. With dryRun=true the server only validates it and saves nothing.
+   * The body is multipart form data; the browser sets the Content-Type (with its boundary) itself.
+   */
+  importFile(file: File, dryRun: boolean): Observable<ImportResult> {
+    const body = new FormData();
+    body.append('file', file, file.name);
+    return this.http.post<ImportResult>(`${this.base}/incidents/import`, body, {
+      params: new HttpParams().set('dryRun', dryRun),
+    });
   }
 }

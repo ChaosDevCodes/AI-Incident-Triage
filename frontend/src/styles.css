@@ -94,3 +94,15 @@ pre { background: #101820; color: #e6edf3; padding: 0.9rem 1rem; border-radius: 
 .snippet { color: var(--muted); }
 .snippet::before { content: '“'; }
 .snippet::after { content: '”'; }
+
+/* import page */
+.picker { margin: 1rem 0 0.5rem; }
+.picker input[type=file] { padding: 0.4rem; background: var(--card); }
+.file-name { margin: 0.25rem 0 0; color: var(--muted); }
+.actions { display: flex; gap: 0.75rem; margin: 0.75rem 0; }
+button.secondary { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+button.secondary:hover:not(:disabled) { background: #eef3ff; }
+code { background: #eceff4; padding: 0.05rem 0.35rem; border-radius: 4px; font-size: 0.85em; }
+.counts { list-style: none; padding: 0; margin: 0.5rem 0; }
+.counts li { padding: 0.15rem 0; }
+.import-note p { margin: 0.5rem 0; }

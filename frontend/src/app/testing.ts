@@ -1,5 +1,5 @@
 import { ComponentFixture } from '@angular/core/testing';
-import { Incident, SimilarIncident, TriageResult } from './models';
+import { ImportResult, Incident, SimilarIncident, TriageResult } from './models';
 
 /** Small helpers shared by the component specs. */
 
@@ -60,4 +60,17 @@ export function text(fixture: ComponentFixture<unknown>, selector: string): stri
 
 export function all(fixture: ComponentFixture<unknown>, selector: string): HTMLElement[] {
   return Array.from(fixture.nativeElement.querySelectorAll(selector));
+}
+
+export function importResult(over: Partial<ImportResult> = {}): ImportResult {
+  return { dryRun: false, totalRows: 2, imported: 2, resolved: 1, duplicates: 0, skipped: 0, notIndexed: 0, errors: [], ...over };
+}
+
+/** Puts a file into a file input the way the browser would after the user picked it. */
+export function chooseFile(fixture: ComponentFixture<unknown>, file: File): void {
+  const input = fixture.nativeElement.querySelector('input[type=file]') as HTMLInputElement;
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  input.files = transfer.files;
+  input.dispatchEvent(new Event('change'));
 }
