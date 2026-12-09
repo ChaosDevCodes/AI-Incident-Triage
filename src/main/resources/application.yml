@@ -42,6 +42,10 @@ triage:
     top-k: 5
     min-score: 0.65   # cosine similarity floor; tune with the retrieval evaluation (phase g)
 
+  chunking:
+    max-chars: 800      # ~200 tokens per runbook chunk
+    overlap-chars: 100  # shared text between neighbouring chunks of a long section
+
 management:
   endpoints:
     web:
