@@ -50,6 +50,8 @@ spring:
         index-type: HNSW
 
 triage:
+  limits:
+    max-request-bytes: 1048576   # 1 MB; larger bodies are rejected with 413 before parsing
   similarity:
     top-k: 5
     min-score: 0.65   # cosine similarity floor; tune with the retrieval evaluation (phase g)
