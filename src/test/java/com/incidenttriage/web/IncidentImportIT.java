@@ -211,6 +211,40 @@ class IncidentImportIT {
     }
 
     @Test
+    void suggestsServiceAndSeverityFromTheImportedLogsWithTheirEvidenceAndSavesNothing() throws Exception {
+        String word = unique();
+        String title = "Suggestion source " + word;
+        upload("logs.csv", "title,logText\n" + title + ",\"2024-05-01 ERROR service=orders-" + word + " pool exhausted\"\n", false)
+                .andExpect(jsonPath("$.imported").value(1));
+        String id = idOfIncidentTitled(title);
+
+        mockMvc.perform(get("/api/incidents/" + id + "/suggestions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.service.value").value("orders-" + word))
+                .andExpect(jsonPath("$.service.basis").value("service=orders-" + word))
+                .andExpect(jsonPath("$.severity.value").value("HIGH"))
+                .andExpect(jsonPath("$.severity.basis").value("highest log level in the logs: ERROR"));
+
+        // a suggestion is not a decision: the incident is unchanged until the user confirms
+        mockMvc.perform(get("/api/incidents/" + id))
+                .andExpect(jsonPath("$.service").value(nullValue()))
+                .andExpect(jsonPath("$.severity").value(nullValue()));
+    }
+
+    @Test
+    void suggestionsAreEmptyWhenTheLogsHaveNoClearSignalAndNotFoundForAnUnknownIncident() throws Exception {
+        String word = unique();
+        String title = "No signal " + word;
+        upload("logs.csv", "title,logText\n" + title + ",just some text " + word + "\n", false);
+
+        mockMvc.perform(get("/api/incidents/" + idOfIncidentTitled(title) + "/suggestions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.service").value(nullValue()))
+                .andExpect(jsonPath("$.severity").value(nullValue()));
+        mockMvc.perform(get("/api/incidents/" + UUID.randomUUID() + "/suggestions")).andExpect(status().isNotFound());
+    }
+
+    @Test
     void anUnclassifiedIncidentStillGetsSimilarResultsAndTriageContext() throws Exception {
         String word = unique();
         String title = "Cache stampede " + word;

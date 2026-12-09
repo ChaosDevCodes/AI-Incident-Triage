@@ -2,6 +2,7 @@ package com.incidenttriage.web;
 
 import com.incidenttriage.domain.IncidentStatus;
 import com.incidenttriage.domain.Severity;
+import com.incidenttriage.hints.LogHints;
 import com.incidenttriage.service.IncidentFilter;
 import com.incidenttriage.llm.TriageResult;
 import com.incidenttriage.service.IncidentService;
@@ -72,6 +73,12 @@ public class IncidentController {
     @PostMapping("/{id}/triage")
     public TriageResult triage(@PathVariable UUID id) {
         return triageService.triage(id);
+    }
+
+    /** Read-only suggestions for a missing service/severity, taken from the incident's logs. Nothing is saved. */
+    @GetMapping("/{id}/suggestions")
+    public LogHints suggestions(@PathVariable UUID id) {
+        return incidentService.suggestClassification(id);
     }
 
     /** Sets service and/or severity afterwards, e.g. for incidents imported from raw logs that had neither. */

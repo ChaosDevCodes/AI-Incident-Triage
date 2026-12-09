@@ -9,6 +9,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.incidenttriage.domain.Incident;
+import com.incidenttriage.hints.LogHintExtractor;
+import com.incidenttriage.hints.LogHints;
 import com.incidenttriage.domain.IncidentStatus;
 import com.incidenttriage.domain.Severity;
 import com.incidenttriage.normalize.LogNormalizer;
@@ -35,7 +37,7 @@ class IncidentServiceTest {
     @BeforeEach
     void setUp() {
         // LogNormalizer is a pure function, so we use the real one instead of mocking it.
-        service = new IncidentService(repository, new LogNormalizer(), similarityService);
+        service = new IncidentService(repository, new LogNormalizer(), similarityService, new LogHintExtractor());
     }
 
     @Test
@@ -171,6 +173,31 @@ class IncidentServiceTest {
         when(repository.findById(id)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.classify(id, "a", Severity.LOW)).isInstanceOf(IncidentNotFoundException.class);
+    }
+
+    @Test
+    void suggestClassificationReadsHintsFromTheLogButOnlyForFieldsThatAreMissing() {
+        Incident unclassified = new Incident(null, null, "t", "ERROR service=orders-api failed", null, "x");
+        when(repository.findById(unclassified.getId())).thenReturn(Optional.of(unclassified));
+
+        LogHints hints = service.suggestClassification(unclassified.getId());
+
+        assertThat(hints.service().value()).isEqualTo("orders-api");
+        assertThat(hints.severity().value()).isEqualTo("HIGH");
+
+        Incident hasService = new Incident("billing", null, "t", "ERROR service=orders-api failed", null, "x");
+        when(repository.findById(hasService.getId())).thenReturn(Optional.of(hasService));
+        LogHints partial = service.suggestClassification(hasService.getId());
+        assertThat(partial.service()).isNull();            // already set: nothing to suggest
+        assertThat(partial.severity().value()).isEqualTo("HIGH");
+    }
+
+    @Test
+    void suggestClassificationThrowsNotFoundForUnknownId() {
+        UUID id = UUID.randomUUID();
+        when(repository.findById(id)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.suggestClassification(id)).isInstanceOf(IncidentNotFoundException.class);
     }
 
     @Test

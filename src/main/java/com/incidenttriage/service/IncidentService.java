@@ -3,6 +3,8 @@ package com.incidenttriage.service;
 import com.incidenttriage.domain.SimilarIncident;
 import com.incidenttriage.domain.Incident;
 import com.incidenttriage.domain.IncidentStatus;
+import com.incidenttriage.hints.LogHintExtractor;
+import com.incidenttriage.hints.LogHints;
 import com.incidenttriage.domain.Severity;
 import com.incidenttriage.normalize.LogNormalizer;
 import com.incidenttriage.repository.IncidentRepository;
@@ -27,11 +29,14 @@ public class IncidentService {
     private final LogNormalizer normalizer;
     private final SimilarityService similarityService;
 
+    private final LogHintExtractor hintExtractor;
+
     public IncidentService(IncidentRepository repository, LogNormalizer normalizer,
-                           SimilarityService similarityService) {
+                           SimilarityService similarityService, LogHintExtractor hintExtractor) {
         this.repository = repository;
         this.normalizer = normalizer;
         this.similarityService = similarityService;
+        this.hintExtractor = hintExtractor;
     }
 
     /**
@@ -86,6 +91,18 @@ public class IncidentService {
      * which is what future incidents are compared against. The resolution is joined in from the database when a
      * match is used as triage context, so it helps future triage immediately and cheaply.
      */
+    /**
+     * Suggests a service and severity read from the incident's own log text, only for the fields that are still
+     * missing. Read-only: nothing is saved until the user confirms through {@link #classify}.
+     */
+    @Transactional(readOnly = true)
+    public LogHints suggestClassification(UUID id) {
+        Incident incident = get(id);
+        LogHints found = hintExtractor.extract(incident.getLogText());
+        return new LogHints(incident.getService() == null ? found.service() : null,
+                incident.getSeverity() == null ? found.severity() : null);
+    }
+
     /** Sets service and/or severity of an existing incident (used after an import that had neither). */
     @Transactional
     public Incident classify(UUID id, String service, Severity severity) {
