@@ -119,9 +119,24 @@ public class RetrievalEvaluator {
 
     /** Title of the runbook ranked first for the query, or null if none. */
     public String topRunbookTitle(RunbookQuery query) {
+        RetrievalResult result = retrieveRunbooks(query);
+        return result.runbookHits().isEmpty() ? null : result.runbookHits().get(0).title();
+    }
+
+    private RetrievalResult retrieveRunbooks(RunbookQuery query) {
         Incident probe = new Incident("eval", Severity.LOW, query.title(), query.logText(), null,
                 query.title() + "\n" + query.logText());
-        RetrievalResult result = rankingOnlyRetrieval.retrieve(probe);
-        return result.runbookHits().isEmpty() ? null : result.runbookHits().get(0).title();
+        return rankingOnlyRetrieval.retrieve(probe);
+    }
+
+    /** Scores of the top runbook hits per query: the data for choosing triage.retrieval.runbook-min-score. */
+    public String runbookTable() {
+        StringBuilder sb = new StringBuilder(String.format(Locale.ROOT, "%nRunbook retrieval (top hit per query)%n"));
+        for (RunbookQuery q : fixture.runbookQueries()) {
+            var hits = retrieveRunbooks(q).runbookHits();
+            sb.append(String.format(Locale.ROOT, "expected=%-34s got=%-34s score=%.3f%n", q.expectedRunbook(),
+                    hits.isEmpty() ? "none" : hits.get(0).title(), hits.isEmpty() ? 0.0 : hits.get(0).score()));
+        }
+        return sb.toString();
     }
 }

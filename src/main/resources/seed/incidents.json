@@ -1,0 +1,272 @@
+[
+  {
+    "service": "orders-api",
+    "severity": "HIGH",
+    "title": "Checkout requests failing: database connection pool exhausted",
+    "logText": "2024-03-04T09:12:31.204Z ERROR [http-nio-8080-exec-41] HikariPool-1 - Connection is not available, request timed out after 30000ms (total=50, active=50, idle=0, waiting=37) host=10.20.4.17",
+    "stackTrace": "java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 30000ms.\n\tat com.zenith.orders.persistence.OrderRepository.findById(OrderRepository.java:64)\n\tat com.zenith.orders.checkout.CheckoutService.placeOrder(CheckoutService.java:112)",
+    "rootCause": "A nightly-report query added to the OLTP database ran for 20 minutes per request and held connections, starving checkout traffic.",
+    "fix": "Moved the report to the read replica, added a 15s statement timeout on the primary pool, and raised the pool from 50 to 80 as a stopgap."
+  },
+  {
+    "service": "billing-service",
+    "severity": "HIGH",
+    "title": "Invoice generation hangs: unable to acquire JDBC connection",
+    "logText": "2024-04-18 17:45:59,900 ERROR [invoice-worker-3] Unable to acquire JDBC connection: HikariPool-2 - Connection is not available, request timed out after 30001ms; pool exhausted, 40 active 0 idle 22 waiting",
+    "stackTrace": "org.hibernate.exception.JDBCConnectionException: Unable to acquire JDBC connection\n\tat com.zenith.billing.invoice.InvoiceDao.save(InvoiceDao.java:88)",
+    "rootCause": "A connection leak: the PDF export path opened a ResultSet outside try-with-resources and never closed it on the error branch, so connections were never returned.",
+    "fix": "Wrapped the export in try-with-resources, enabled Hikari leak-detection-threshold at 20s, and restarted the workers to release leaked connections."
+  },
+  {
+    "service": "inventory-service",
+    "severity": "MEDIUM",
+    "title": "Stock lookups timing out waiting for a database connection",
+    "logText": "2024-05-22T14:03:11Z WARN HikariPool-1 - Thread starvation or clock leap detected; Connection is not available, request timed out after 30000ms (total=30, active=30, idle=0, waiting=61)",
+    "stackTrace": "java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available\n\tat com.zenith.inventory.StockRepository.countByWarehouse(StockRepository.java:47)",
+    "rootCause": "Traffic doubled after a marketing campaign and the pool of 30 connections was too small for the new concurrency.",
+    "fix": "Raised maximumPoolSize to 60 after confirming the database allows it, and added an alert on hikaricp_connections_pending > 10."
+  },
+  {
+    "service": "user-profile",
+    "severity": "HIGH",
+    "title": "Profile service returns 500: connection pool exhausted after database failover",
+    "logText": "2024-06-30T02:41:07.551Z ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms; pool total=40 active=40 idle=0; previous failover to replica db-replica-2 completed 02:38",
+    "stackTrace": "com.zaxxon.pool.PoolExhaustedException: HikariPool-1 - Connection is not available\n\tat com.zenith.profile.ProfileRepository.load(ProfileRepository.java:39)",
+    "rootCause": null,
+    "fix": null
+  },
+  {
+    "service": "cart-service",
+    "severity": "HIGH",
+    "title": "NullPointerException in checkout when applying coupon",
+    "logText": "2024-03-11T08:30:00.321Z ERROR [http-nio-8080-exec-7] java.lang.NullPointerException: Cannot invoke \"Coupon.getDiscount()\" because \"coupon\" is null in PricingService.applyCoupon requestId=4f1c2d3e-7a1b-4c5d-9e8f-0a1b2c3d4e5f",
+    "stackTrace": "java.lang.NullPointerException: Cannot invoke \"com.zenith.cart.Coupon.getDiscount()\" because \"coupon\" is null\n\tat com.zenith.cart.PricingService.applyCoupon(PricingService.java:117)\n\tat com.zenith.cart.CartController.total(CartController.java:58)",
+    "rootCause": "Expired coupons were deleted by a cleanup job, but carts still referenced them, so the coupon lookup returned null and the discount was dereferenced without a check.",
+    "fix": "Added a null check that drops the coupon with a user-visible message, and changed the cleanup job to soft-delete coupons referenced by active carts."
+  },
+  {
+    "service": "notification-service",
+    "severity": "MEDIUM",
+    "title": "Emails not sent: NullPointerException rendering template",
+    "logText": "2024-04-02T11:15:42Z ERROR NullPointerException while rendering template order-shipped for userId=88213: Cannot invoke \"String.length()\" because \"customerName\" is null",
+    "stackTrace": "java.lang.NullPointerException: Cannot invoke \"String.length()\" because \"customerName\" is null\n\tat com.zenith.notify.TemplateRenderer.greeting(TemplateRenderer.java:73)",
+    "rootCause": "Guest checkout users have no customerName, and the shipped-email template assumed it was always set.",
+    "fix": "Defaulted the greeting to 'there' when customerName is missing and added a template test for guest users."
+  },
+  {
+    "service": "shipping-service",
+    "severity": "MEDIUM",
+    "title": "Label printing fails with NullPointerException on address line 2",
+    "logText": "2024-05-09T19:22:10Z ERROR java.lang.NullPointerException in LabelFormatter.format shipmentId=9921043 addressLine2=null",
+    "stackTrace": "java.lang.NullPointerException: Cannot invoke \"String.trim()\" because the return value of \"Address.getLine2()\" is null\n\tat com.zenith.shipping.LabelFormatter.format(LabelFormatter.java:54)",
+    "rootCause": "A recent address form change made line 2 optional, but the label formatter still called trim() on it unconditionally.",
+    "fix": "Treated a null line 2 as empty in LabelFormatter and added a regression test with optional address fields."
+  },
+  {
+    "service": "payments-processor",
+    "severity": "HIGH",
+    "title": "Consumer lag growing on payments-events topic",
+    "logText": "2024-03-15T11:00:00.000Z WARN kafka consumer group payments-processor lag 250000 on partition 3; rebalance in progress; max.poll.interval.ms exceeded (300000)",
+    "stackTrace": "org.apache.kafka.clients.consumer.CommitFailedException: Commit cannot be completed since the group has already rebalanced and assigned the partitions to another member",
+    "rootCause": "A slow downstream fraud-check call made each batch take longer than max.poll.interval.ms, so consumers were kicked out and the group rebalanced repeatedly.",
+    "fix": "Lowered max.poll.records from 500 to 50, raised max.poll.interval.ms to 600000, and added a timeout on the fraud-check call."
+  },
+  {
+    "service": "order-projector",
+    "severity": "MEDIUM",
+    "title": "Order events processing delayed, consumer group falling behind",
+    "logText": "2024-05-27T03:15:30Z ERROR consumer group order-projector lag increasing on partition 7 (lag=88412); CommitFailedException: poll interval exceeded, rebalance triggered 14 times in 10 minutes",
+    "stackTrace": "org.apache.kafka.clients.consumer.CommitFailedException: Commit cannot be completed since the group has already rebalanced",
+    "rootCause": "A bulk historical re-publish flooded the topic and each projection did a synchronous search-index update, so throughput per consumer dropped by ten times.",
+    "fix": "Scaled the consumer group from 3 to 12 instances (matching partition count) and made the index update asynchronous with batching."
+  },
+  {
+    "service": "analytics-ingest",
+    "severity": "MEDIUM",
+    "title": "One partition lagging badly while others are idle",
+    "logText": "2024-07-08T21:40:12Z WARN consumer group analytics-ingest lag per partition: p0=120 p1=95 p2=1840233 p3=110; hot key tenant=acme-demo accounts for 91 percent of events on p2",
+    "stackTrace": null,
+    "rootCause": null,
+    "fix": null
+  },
+  {
+    "service": "api-gateway",
+    "severity": "CRITICAL",
+    "title": "Gateway 504 errors cascading from slow inventory service",
+    "logText": "2024-03-20T13:00:00Z ERROR upstream request timeout 504: inventory-service read timed out after 5000ms; circuit breaker open; retries exhausted; gateway thread pool 200/200 busy",
+    "stackTrace": "org.springframework.web.client.ResourceAccessException: I/O error on GET request for \"http://inventory-service/stock\": Read timed out",
+    "rootCause": "inventory-service slowed down after a bad index change, and the gateway retried every call three times with no circuit breaker, multiplying load and exhausting gateway threads.",
+    "fix": "Rolled back the index change, enabled the circuit breaker with a 2s timeout, and reduced gateway retries to 1 with jitter."
+  },
+  {
+    "service": "checkout-service",
+    "severity": "CRITICAL",
+    "title": "Checkout latency spikes: payment provider calls timing out",
+    "logText": "2024-05-14T20:11:45Z ERROR payment-provider call timed out after 10000ms attempt=3/3 orderId=55102 threadpool=checkout-exec active=64 queue=412",
+    "stackTrace": "java.net.SocketTimeoutException: Read timed out\n\tat com.zenith.checkout.payment.ProviderClient.charge(ProviderClient.java:96)",
+    "rootCause": "The payment provider had a regional incident, and our client used a 10s timeout with 3 retries inside the request thread, so slow calls piled up and blocked all checkout threads.",
+    "fix": "Cut the timeout to 3s, moved charges to a bounded bulkhead pool with a circuit breaker, and queued failed charges for asynchronous retry."
+  },
+  {
+    "service": "search-api",
+    "severity": "HIGH",
+    "title": "Search latency p99 above 8 seconds: retry storm against recommendation service",
+    "logText": "2024-06-03T10:25:00Z WARN recommendation-service responded 503 in 4800ms; search-api retrying (attempt 4); inflight requests to recommendation=912",
+    "stackTrace": "feign.RetryableException: Read timed out executing GET http://recommendation-service/v1/related\n\tat com.zenith.search.client.RecoClient.related(RecoClient.java:51)",
+    "rootCause": "A deploy of recommendation-service lost its cache, so responses slowed; search-api retried aggressively without backoff and amplified the load into a retry storm.",
+    "fix": "Added exponential backoff with jitter and a retry budget, made recommendations optional so search degrades gracefully, and warmed the cache before routing traffic."
+  },
+  {
+    "service": "catalog-web",
+    "severity": "HIGH",
+    "title": "Catalog page returns 504 because pricing dependency is slow",
+    "logText": "2024-07-19T06:45:00Z ERROR ReadTimeoutException calling pricing-service after 5000ms; circuit breaker opened; retry budget exhausted; upstream timeout 504",
+    "stackTrace": "io.netty.handler.timeout.ReadTimeoutException\n\tat com.zenith.catalog.PricingClient.price(PricingClient.java:33)",
+    "rootCause": null,
+    "fix": null
+  },
+  {
+    "service": "search-indexer",
+    "severity": "CRITICAL",
+    "title": "Search indexer crashed with OutOfMemoryError",
+    "logText": "2024-03-25T22:10:00Z FATAL java.lang.OutOfMemoryError: Java heap space during lucene segment merge; heap usage 98 percent; GC overhead 41 percent pod=search-indexer-7d9f",
+    "stackTrace": "java.lang.OutOfMemoryError: Java heap space\n\tat org.apache.lucene.index.SegmentMerger.merge(SegmentMerger.java:201)",
+    "rootCause": "The index grew past what a 2 GB heap can merge, because a reindex job created many tiny segments and merge concurrency was set too high.",
+    "fix": "Raised the heap to 6 GB, reduced merge concurrency to 2, and scheduled force-merge during low traffic."
+  },
+  {
+    "service": "report-generator",
+    "severity": "HIGH",
+    "title": "Report generator pod OOMKilled",
+    "logText": "2024-05-30T14:00:00Z container killed OOMKilled; java.lang.OutOfMemoryError: Java heap space while building export; GC overhead limit exceeded; rows=18400000",
+    "stackTrace": "java.lang.OutOfMemoryError: GC overhead limit exceeded\n\tat com.zenith.reports.ExportBuilder.build(ExportBuilder.java:310)",
+    "rootCause": "The export loaded the entire result set into a List before writing the file, so a customer with 18 million rows exhausted the heap.",
+    "fix": "Switched the export to a streaming cursor that writes rows as they are read and added a row cap with an asynchronous download for large exports."
+  },
+  {
+    "service": "session-service",
+    "severity": "MEDIUM",
+    "title": "Heap usage climbing steadily until the pod restarts",
+    "logText": "2024-08-12T05:30:00Z WARN heap used 91 percent after full GC; sessionCache entries=4120000; pod restarted 6 times in 24 hours",
+    "stackTrace": null,
+    "rootCause": null,
+    "fix": null
+  },
+  {
+    "service": "log-shipper",
+    "severity": "HIGH",
+    "title": "Node disk 100 percent full, pods evicted",
+    "logText": "2024-04-09T01:20:00Z ERROR No space left on device writing /var/log/app/service.log; disk usage 100 percent on node ip-10-20-8-44; kubelet evicting pods due to DiskPressure",
+    "stackTrace": "java.io.IOException: No space left on device\n\tat java.base/java.io.FileOutputStream.writeBytes(Native Method)",
+    "rootCause": "DEBUG logging was left enabled after an investigation and filled the node disk within hours; log rotation was configured by file count but not size.",
+    "fix": "Set the log level back to INFO, freed space by deleting rotated logs, and added size-based rotation plus a disk usage alert at 80 percent."
+  },
+  {
+    "service": "etl-worker",
+    "severity": "MEDIUM",
+    "title": "ETL job failed: no space left on device in /tmp",
+    "logText": "2024-06-14T04:05:00Z ERROR ETL step transform failed: No space left on device while spilling to /tmp/etl-spill-8821; temp dir usage 100 percent",
+    "stackTrace": "java.io.IOException: No space left on device\n\tat com.zenith.etl.SpillWriter.write(SpillWriter.java:77)",
+    "rootCause": "Failed earlier runs left spill files behind and the cleanup hook only ran on success, so /tmp slowly filled until a large job could not spill.",
+    "fix": "Cleaned the stale spill files, moved cleanup into a finally block and added a startup sweep of files older than a day."
+  },
+  {
+    "service": "payments-gateway",
+    "severity": "CRITICAL",
+    "title": "TLS certificate expired on upstream bank endpoint",
+    "logText": "2024-04-21T09:00:01Z ERROR SSLHandshakeException: PKIX path validation failed: certificate expired on 2024-04-21T00:00:00Z for bank-sandbox.example.test host=10.30.1.5:443",
+    "stackTrace": "javax.net.ssl.SSLHandshakeException: PKIX path validation failed: java.security.cert.CertPathValidatorException: validity check failed\n\tat com.zenith.gateway.BankClient.connect(BankClient.java:61)",
+    "rootCause": "The partner bank renewed its certificate chain with a new intermediate that was not in our truststore, so validation failed when the old chain expired.",
+    "fix": "Imported the new intermediate certificate into the truststore, redeployed, and added a certificate-expiry probe with a 30-day warning."
+  },
+  {
+    "service": "internal-mesh",
+    "severity": "HIGH",
+    "title": "mTLS handshake failures between services after certificate rotation",
+    "logText": "2024-07-02T15:30:00Z ERROR tls: failed to verify certificate: x509: certificate has expired or is not yet valid; rotation job cert-rotator exited with code 1 at 15:12",
+    "stackTrace": null,
+    "rootCause": null,
+    "fix": null
+  },
+  {
+    "service": "service-discovery",
+    "severity": "CRITICAL",
+    "title": "Services cannot resolve each other after DNS restart",
+    "logText": "2024-05-02T12:00:00Z ERROR java.net.UnknownHostException: payments-processor.internal: Temporary failure in name resolution; coredns pods restarted 12:00; resolution failures 38 percent",
+    "stackTrace": "java.net.UnknownHostException: payments-processor.internal\n\tat java.base/java.net.InetAddress.getAllByName0(InetAddress.java:1565)",
+    "rootCause": "A CoreDNS config change reduced the cache size and a rolling restart briefly left too few DNS replicas, so lookups failed under load.",
+    "fix": "Reverted the CoreDNS config, scaled DNS to 4 replicas with a pod disruption budget, and enabled node-local DNS caching."
+  },
+  {
+    "service": "legacy-importer",
+    "severity": "MEDIUM",
+    "title": "Importer keeps calling an old IP after the database moved",
+    "logText": "2024-08-05T07:10:00Z ERROR connection refused to db-main.internal resolved to 10.20.9.4; new address is 10.20.9.40; JVM DNS cache TTL appears to be infinite",
+    "stackTrace": "java.net.ConnectException: Connection refused\n\tat com.zenith.importer.DbClient.open(DbClient.java:29)",
+    "rootCause": "The JVM was running with a security manager default that caches successful DNS lookups forever, so it kept using the old address after the database was re-IPed.",
+    "fix": "Set networkaddress.cache.ttl to 30 seconds in the JVM security properties and restarted the importer."
+  },
+  {
+    "service": "customer-api",
+    "severity": "HIGH",
+    "title": "Requests queueing: Tomcat worker threads all busy",
+    "logText": "2024-04-25T16:40:00Z WARN Tomcat executor http-nio-8080 busyThreads=200 maxThreads=200 queue=1500; most threads waiting in CrmClient.lookup (avg 7800ms)",
+    "stackTrace": "\"http-nio-8080-exec-118\" waiting on condition\n\tat com.zenith.customer.CrmClient.lookup(CrmClient.java:44)",
+    "rootCause": "The CRM dependency became slow and every request thread blocked on its synchronous call, leaving no threads for fast endpoints such as health checks.",
+    "fix": "Added a 2s client timeout, moved CRM calls to a bounded executor with a fallback, and raised an alert on busy-thread ratio."
+  },
+  {
+    "service": "email-dispatcher",
+    "severity": "MEDIUM",
+    "title": "RejectedExecutionException: async executor queue full",
+    "logText": "2024-06-21T18:05:00Z ERROR RejectedExecutionException: Task rejected from ThreadPoolTaskExecutor[pool size=8, active=8, queued=1000, completed=482113]",
+    "stackTrace": "java.util.concurrent.RejectedExecutionException: Task rejected from java.util.concurrent.ThreadPoolExecutor\n\tat com.zenith.email.Dispatcher.submit(Dispatcher.java:58)",
+    "rootCause": "A newsletter launch enqueued far more emails than the fixed 8-thread executor and 1000-slot queue could absorb, and rejected tasks were dropped silently.",
+    "fix": "Moved newsletter sends to a durable queue consumed at a controlled rate and set the rejection policy to caller-runs for transactional mail."
+  },
+  {
+    "service": "feature-flags",
+    "severity": "HIGH",
+    "title": "New pricing logic enabled for everyone because of a flag misconfiguration",
+    "logText": "2024-05-16T10:00:00Z WARN flag new-pricing-engine evaluated true for 100 percent of users; rollout rule percentage=0 ignored because of malformed targeting segment",
+    "stackTrace": null,
+    "rootCause": "The flag targeting segment was saved with a malformed condition that the evaluator treated as always-true, ignoring the 0 percent rollout.",
+    "fix": "Fixed the segment, added validation that rejects malformed conditions at save time, and added a canary check comparing evaluation counts."
+  },
+  {
+    "service": "auth-service",
+    "severity": "CRITICAL",
+    "title": "Login fails after deploy: missing environment variable",
+    "logText": "2024-06-26T08:02:00Z ERROR Application failed to start: Could not resolve placeholder 'JWT_SIGNING_KEY_ID' in value \"${JWT_SIGNING_KEY_ID}\"; readiness probe failing for 9 minutes",
+    "stackTrace": "org.springframework.beans.factory.BeanCreationException: Error creating bean with name 'tokenSigner'\n\tat com.zenith.auth.TokenSigner.<init>(TokenSigner.java:21)",
+    "rootCause": null,
+    "fix": null
+  },
+  {
+    "service": "orders-api",
+    "severity": "HIGH",
+    "title": "Deploy stuck: schema migration waiting on table lock",
+    "logText": "2024-07-24T22:15:00Z WARN Flyway migration V87__add_order_channel_index waiting for lock on table orders for 840s; 112 sessions blocked; deploy pipeline timed out",
+    "stackTrace": "org.flywaydb.core.internal.command.DbMigrate: Migration V87 failed\n\tat org.postgresql.jdbc.PgStatement.execute(PgStatement.java:421)",
+    "rootCause": "A non-concurrent CREATE INDEX needed an exclusive lock on the busy orders table and queued behind a long-running transaction, blocking all writes.",
+    "fix": "Cancelled the migration, ended the idle-in-transaction session, and re-ran the index creation with CREATE INDEX CONCURRENTLY during a quiet window."
+  },
+  {
+    "service": "reporting-api",
+    "severity": "MEDIUM",
+    "title": "Dashboard queries taking over 40 seconds",
+    "logText": "2024-04-30T13:30:00Z WARN slow query 41873ms: SELECT * FROM events WHERE tenant_id = ? AND created_at > ? ORDER BY created_at DESC; Seq Scan on events rows=92000000",
+    "stackTrace": null,
+    "rootCause": "The events table had no composite index on (tenant_id, created_at), so every dashboard query did a sequential scan of 92 million rows.",
+    "fix": "Created a composite index on (tenant_id, created_at) concurrently and confirmed the plan changed to an index scan."
+  },
+  {
+    "service": "inventory-service",
+    "severity": "HIGH",
+    "title": "Deadlocks when two warehouses update the same SKU",
+    "logText": "2024-08-20T11:20:00Z ERROR ERROR: deadlock detected; Process 4102 waits for ShareLock on transaction 99812; Process 4177 waits for ShareLock on transaction 99807 sku=SKU-48213",
+    "stackTrace": "org.postgresql.util.PSQLException: ERROR: deadlock detected\n\tat com.zenith.inventory.StockUpdater.adjust(StockUpdater.java:102)",
+    "rootCause": "Two code paths updated stock rows in opposite order (by warehouse then by SKU, versus SKU then warehouse), which let concurrent transactions deadlock.",
+    "fix": "Standardised on updating rows ordered by SKU then warehouse, and added a retry with backoff for deadlock errors."
+  }
+]

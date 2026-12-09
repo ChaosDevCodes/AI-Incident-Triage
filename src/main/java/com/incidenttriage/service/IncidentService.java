@@ -55,12 +55,14 @@ public class IncidentService {
         } catch (RuntimeException e) {
             log.warn("Similarity search failed for incident {}: {}", saved.getId(), e.toString());
         }
+        boolean indexed = true;
         try {
             similarityService.index(saved);
         } catch (RuntimeException e) {
+            indexed = false;
             log.warn("Indexing failed for incident {}; it will not be searchable: {}", saved.getId(), e.toString());
         }
-        return new SubmissionResult(saved, similar);
+        return new SubmissionResult(saved, similar, indexed);
     }
 
     /**

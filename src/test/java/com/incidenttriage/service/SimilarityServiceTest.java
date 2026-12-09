@@ -17,6 +17,9 @@ import com.incidenttriage.vector.VectorEntry;
 import com.incidenttriage.vector.VectorIndex;
 import com.incidenttriage.vector.VectorMatch;
 import java.util.List;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -126,5 +129,22 @@ class SimilarityServiceTest {
                     .containsEntry("topScore", 0.91);
             assertThat((Long) fields.get("latencyMs")).isGreaterThanOrEqualTo(0);
         }
+    }
+
+    @Test
+    void reindexAllUpsertsEveryIncidentPageByPageAndReturnsTheCount() {
+        Incident a = incident("a");
+        Incident b = incident("b");
+        Incident c = incident("c");
+        when(repository.findAll(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(a, b), PageRequest.of(0, 2), 3))
+                .thenReturn(new PageImpl<>(List.of(c), PageRequest.of(1, 2), 3));
+
+        int count = service().reindexAll();
+
+        assertThat(count).isEqualTo(3);
+        verify(vectorIndex).upsert(new VectorEntry(a.getId(), DocType.INCIDENT, a.getId(), "a"));
+        verify(vectorIndex).upsert(new VectorEntry(b.getId(), DocType.INCIDENT, b.getId(), "b"));
+        verify(vectorIndex).upsert(new VectorEntry(c.getId(), DocType.INCIDENT, c.getId(), "c"));
     }
 }

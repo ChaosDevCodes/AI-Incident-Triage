@@ -58,7 +58,7 @@ triage:
 
   retrieval:
     runbook-top-k: 3
-    runbook-min-score: 0.55
+    runbook-min-score: 0.45   # lower than incidents: short query vs long chunk; tune with the evaluation
 
   chunking:
     max-chars: 800      # ~200 tokens per runbook chunk

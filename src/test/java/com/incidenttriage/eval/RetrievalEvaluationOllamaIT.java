@@ -49,6 +49,7 @@ class RetrievalEvaluationOllamaIT {
     void realEmbeddingsRankKnownPartnersInTheTopThree() {
         RetrievalEvaluator.Report report = evaluator.evaluateIncidentRetrieval(3);
         System.out.println(report.table());
+        System.out.println(evaluator.runbookTable());
 
         // Looser than the fake-embedding test: a real model may legitimately miss a paraphrase now and then.
         assertThat(report.recallAtK()).as("recall@3").isGreaterThanOrEqualTo(0.8);

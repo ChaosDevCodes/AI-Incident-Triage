@@ -71,6 +71,7 @@ class IncidentServiceTest {
         SubmissionResult result = service.submit(new SubmitIncidentCommand("svc", Severity.LOW, "new", null, null));
 
         assertThat(result.similar()).isEqualTo(similar);
+        assertThat(result.indexed()).isTrue();
         InOrder order = inOrder(similarityService);
         order.verify(similarityService).findSimilar(result.incident());
         order.verify(similarityService).index(result.incident());
@@ -85,6 +86,19 @@ class IncidentServiceTest {
 
         assertThat(result.incident().getId()).isNotNull();
         assertThat(result.similar()).isEmpty();
+        assertThat(result.indexed()).as("index succeeded even though the search failed").isTrue();
+    }
+
+    @Test
+    void submitReportsIndexedFalseWhenIndexingFailsSoClientsKnowTheIncidentIsNotSearchable() {
+        when(repository.save(any(Incident.class))).thenAnswer(inv -> inv.getArgument(0));
+        org.mockito.Mockito.doThrow(new IllegalStateException("ollama down")).when(similarityService)
+                .index(any(Incident.class));
+
+        SubmissionResult result = service.submit(new SubmitIncidentCommand("svc", Severity.LOW, "new", null, null));
+
+        assertThat(result.incident().getId()).isNotNull();
+        assertThat(result.indexed()).isFalse();
     }
 
     @Test

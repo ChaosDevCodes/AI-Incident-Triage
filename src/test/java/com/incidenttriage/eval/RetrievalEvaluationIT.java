@@ -47,7 +47,8 @@ class RetrievalEvaluationIT {
     @Test
     void everyIncidentsKnownSimilarPartnerIsInTheTopThree() {
         RetrievalEvaluator.Report report = evaluator.evaluateIncidentRetrieval(3);
-        System.out.println(report.table()); // visible in the surefire output: the score table used to tune thresholds
+        System.out.println(report.table());
+        System.out.println(evaluator.runbookTable()); // visible in the surefire output: the score table used to tune thresholds
 
         assertThat(report.cases()).hasSize(10);
         assertThat(report.recallAtK()).as("recall@3").isEqualTo(1.0);

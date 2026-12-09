@@ -15,6 +15,10 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -77,5 +81,24 @@ public class SimilarityService {
     public void index(Incident incident) {
         vectorIndex.upsert(new VectorEntry(
                 incident.getId(), DocType.INCIDENT, incident.getId(), incident.getNormalizedText()));
+    }
+
+    /**
+     * Re-embeds every incident, 100 at a time. Upserts are idempotent (same id overwrites), so it is safe to run
+     * repeatedly. Repairs the gap left when submit stored an incident while the embedding backend was down.
+     */
+    public int reindexAll() {
+        int count = 0;
+        Pageable page = PageRequest.of(0, 100, Sort.by("createdAt"));
+        Page<Incident> batch;
+        do {
+            batch = repository.findAll(page);
+            for (Incident incident : batch) {
+                index(incident);
+                count++;
+            }
+            page = batch.nextPageable();
+        } while (batch.hasNext());
+        return count;
     }
 }
