@@ -22,6 +22,27 @@ class IncidentTest {
     }
 
     @Test
+    void anIncidentCanBeCreatedWithoutServiceAndSeverity() {
+        Incident i = new Incident(null, null, "title", "log", null, "normalized");
+
+        assertThat(i.getService()).isNull();
+        assertThat(i.getSeverity()).isNull();
+    }
+
+    @Test
+    void classifySetsServiceAndSeverityAndLeavesTheOtherAloneWhenOnlyOneIsGiven() {
+        Incident i = new Incident(null, null, "title", "log", null, "normalized");
+
+        i.classify("orders-api", null);
+        assertThat(i.getService()).isEqualTo("orders-api");
+        assertThat(i.getSeverity()).isNull();
+
+        i.classify(null, Severity.HIGH);
+        assertThat(i.getService()).isEqualTo("orders-api");
+        assertThat(i.getSeverity()).isEqualTo(Severity.HIGH);
+    }
+
+    @Test
     void resolveRecordsRootCauseFixAndTimestamp() {
         Incident i = open();
 

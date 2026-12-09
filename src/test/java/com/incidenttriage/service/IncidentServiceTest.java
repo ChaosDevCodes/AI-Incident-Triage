@@ -153,6 +153,27 @@ class IncidentServiceTest {
     }
 
     @Test
+    void classifyUpdatesServiceAndSeverityOfAnExistingIncident() {
+        Incident incident = new Incident(null, null, "t", "log", null, "log");
+        when(repository.findById(incident.getId())).thenReturn(Optional.of(incident));
+        when(repository.save(incident)).thenReturn(incident);
+
+        Incident result = service.classify(incident.getId(), "orders-api", Severity.HIGH);
+
+        assertThat(result.getService()).isEqualTo("orders-api");
+        assertThat(result.getSeverity()).isEqualTo(Severity.HIGH);
+        verify(repository).save(incident);
+    }
+
+    @Test
+    void classifyThrowsNotFoundForUnknownId() {
+        UUID id = UUID.randomUUID();
+        when(repository.findById(id)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.classify(id, "a", Severity.LOW)).isInstanceOf(IncidentNotFoundException.class);
+    }
+
+    @Test
     void storeSavesAndIndexesButNeverRunsASimilaritySearch() {
         when(repository.save(any(Incident.class))).thenAnswer(inv -> inv.getArgument(0));
         var command = new SubmitIncidentCommand("orders-api", Severity.HIGH, "DB pool exhausted",

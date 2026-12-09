@@ -102,7 +102,29 @@ class IncidentImportServiceTest {
         assertThat(result.errors()).hasSize(1);
         ImportResult.RowError error = result.errors().get(0);
         assertThat(error.row()).isEqualTo(1);
-        assertThat(error.message()).contains("service is required").contains("severity 'urgent'").contains("LOW, MEDIUM, HIGH, CRITICAL").contains("title is required");
+        assertThat(error.message()).contains("severity 'urgent'").contains("LOW, MEDIUM, HIGH, CRITICAL").contains("title is required");
+    }
+
+    @Test
+    void aRowWithoutServiceAndSeverityIsImportedAndLeftUnclassified() {
+        storeReturns(true);
+
+        ImportResult result = importCsv(HEADER + ",,Pool exhausted,the log,,,\n", false);
+
+        ArgumentCaptor<SubmitIncidentCommand> captor = ArgumentCaptor.forClass(SubmitIncidentCommand.class);
+        verify(incidentService).store(captor.capture());
+        assertThat(captor.getValue().service()).isNull();
+        assertThat(captor.getValue().severity()).isNull();
+        assertThat(result.imported()).isEqualTo(1);
+        assertThat(result.errors()).isEmpty();
+    }
+
+    @Test
+    void aSeverityThatIsGivenButMisspelledIsStillAnErrorInsteadOfBeingSilentlyDropped() {
+        ImportResult result = importCsv(HEADER + "orders-api,hgih,Pool exhausted,log,,,\n", false);
+
+        assertThat(result.skipped()).isEqualTo(1);
+        assertThat(result.errors().get(0).message()).contains("severity 'hgih'");
     }
 
     @Test
@@ -152,7 +174,7 @@ class IncidentImportServiceTest {
 
     @Test
     void aDryRunValidatesAndCountsButWritesAndEmbedsNothing() {
-        ImportResult result = importCsv(HEADER + "svc,HIGH,Good,log,,Cause,Fix\n,HIGH,Bad,log,,,\nsvc,HIGH,Good,log,,Cause,Fix\n", true);
+        ImportResult result = importCsv(HEADER + "svc,HIGH,Good,log,,Cause,Fix\nsvc,HIGH,,log,,,\nsvc,HIGH,Good,log,,Cause,Fix\n", true);
 
         assertThat(result.dryRun()).isTrue();
         assertThat(result.totalRows()).isEqualTo(3);
@@ -218,7 +240,7 @@ class IncidentImportServiceTest {
     @Test
     void limitsHowManyRowErrorsAreReportedButStillCountsAllOfThem() {
         StringBuilder csv = new StringBuilder(HEADER);
-        csv.append(",HIGH,t,,,,\n".repeat(150)); // every row misses the service
+        csv.append("svc,HIGH,,,,,\n".repeat(150)); // every row misses the title
 
         ImportResult result = importCsv(csv.toString(), true);
 

@@ -37,8 +37,8 @@ public class PromptBuilder {
 
     public BuiltPrompt build(Incident incident, RetrievalResult retrieval) {
         String user = fill(userTemplate, Map.of(
-                "service", incident.getService(),
-                "severity", incident.getSeverity().name(),
+                "service", orUnknown(incident.getService()),
+                "severity", incident.getSeverity() == null ? "unknown" : incident.getSeverity().name(),
                 "title", incident.getTitle(),
                 "logs", orNone(truncate(incident.getLogText(), MAX_LOG_CHARS)),
                 "stackTrace", orNone(truncate(incident.getStackTrace(), MAX_LOG_CHARS)),
@@ -59,11 +59,16 @@ public class PromptBuilder {
         return incidents.stream().map(PromptBuilder::pastIncident).collect(Collectors.joining("\n\n"));
     }
 
+    private static String orUnknown(String value) {
+        return value == null ? "unknown" : value;
+    }
+
     private static String pastIncident(SimilarIncident similar) {
         Incident i = similar.incident();
         StringBuilder sb = new StringBuilder();
         sb.append(String.format(Locale.ROOT, "[INCIDENT %s] service=%s severity=%s status=%s similarity=%.2f%n",
-                i.getId(), i.getService(), i.getSeverity(), i.getStatus(), similar.score()));
+                i.getId(), orUnknown(i.getService()), i.getSeverity() == null ? "unknown" : i.getSeverity(),
+                i.getStatus(), similar.score()));
         sb.append("Title: ").append(i.getTitle()).append('\n');
         sb.append("Symptoms: ").append(truncate(i.getNormalizedText(), MAX_PAST_SYMPTOM_CHARS)).append('\n');
         if (i.getStatus() == IncidentStatus.RESOLVED) {

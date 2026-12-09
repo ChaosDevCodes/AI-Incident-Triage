@@ -101,10 +101,19 @@ class IncidentFileParserTest {
     }
 
     @Test
-    void aMissingRequiredColumnRejectsTheWholeFileAndNamesTheColumn() {
+    void aMissingTitleColumnRejectsTheWholeFileAndNamesTheColumn() {
         assertThatThrownBy(() -> csv("service,severity,logText\norders-api,HIGH,x\n"))
                 .isInstanceOf(InvalidImportFileException.class)
                 .hasMessageContaining("title");
+    }
+
+    @Test
+    void serviceAndSeverityColumnsAreOptionalBecauseTheyAreSetAfterTheImport() {
+        ImportRecord row = csv("title,logText\nPool exhausted,the log\n").get(0);
+        assertThat(row.title()).isEqualTo("Pool exhausted");
+        assertThat(row.service()).isNull();
+        assertThat(row.severity()).isNull();
+        assertThat(row.parseError()).isNull();
     }
 
     @Test

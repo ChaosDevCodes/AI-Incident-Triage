@@ -20,11 +20,10 @@ public class Incident {
     @Id
     private UUID id;
 
-    @Column(nullable = false)
+    /** Null until set: imported raw logs often carry neither service nor severity (see {@link #classify}). */
     private String service;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
     private Severity severity;
 
     @Column(nullable = false)
@@ -65,6 +64,12 @@ public class Incident {
         this.normalizedText = normalizedText;
         this.status = IncidentStatus.OPEN;
         this.createdAt = Instant.now();
+    }
+
+    /** Sets service and/or severity after the fact. A null argument means "leave that one as it is". */
+    public void classify(String service, Severity severity) {
+        if (service != null) this.service = service;
+        if (severity != null) this.severity = severity;
     }
 
     /** Records the actual root cause and fix. Future triage of similar incidents will cite them. */

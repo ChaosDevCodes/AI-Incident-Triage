@@ -3,6 +3,7 @@ package com.incidenttriage.service;
 import com.incidenttriage.domain.SimilarIncident;
 import com.incidenttriage.domain.Incident;
 import com.incidenttriage.domain.IncidentStatus;
+import com.incidenttriage.domain.Severity;
 import com.incidenttriage.normalize.LogNormalizer;
 import com.incidenttriage.repository.IncidentRepository;
 import java.util.List;
@@ -85,6 +86,14 @@ public class IncidentService {
      * which is what future incidents are compared against. The resolution is joined in from the database when a
      * match is used as triage context, so it helps future triage immediately and cheaply.
      */
+    /** Sets service and/or severity of an existing incident (used after an import that had neither). */
+    @Transactional
+    public Incident classify(UUID id, String service, Severity severity) {
+        Incident incident = get(id);
+        incident.classify(service, severity);
+        return repository.save(incident);
+    }
+
     @Transactional
     public Incident resolve(UUID id, String rootCause, String fix) {
         Incident incident = get(id);

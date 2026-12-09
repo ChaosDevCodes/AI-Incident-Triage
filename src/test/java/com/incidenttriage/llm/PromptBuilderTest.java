@@ -45,6 +45,15 @@ class PromptBuilderTest {
     }
 
     @Test
+    void anUnclassifiedIncidentIsShownAsUnknownNotAsTheWordNull() {
+        Incident unclassified = new Incident(null, null, "Checkout timing out", "log line", null, "log line");
+
+        String user = builder.build(unclassified, retrieval(resolvedPast())).user();
+
+        assertThat(user).contains("Service: unknown").contains("Severity: unknown").doesNotContain("null");
+    }
+
+    @Test
     void userPromptContainsTheCurrentIncident() {
         String user = builder.build(current(), retrieval(resolvedPast())).user();
 

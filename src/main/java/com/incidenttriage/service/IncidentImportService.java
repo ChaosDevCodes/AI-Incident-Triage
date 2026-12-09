@@ -87,7 +87,8 @@ public class IncidentImportService {
             boolean saved = false;
             try {
                 StoredIncident stored = incidentService.store(new SubmitIncidentCommand(record.service(),
-                        Severity.valueOf(record.severity().toUpperCase(Locale.ROOT)), record.title(),
+                        record.severity() == null ? null : Severity.valueOf(record.severity().toUpperCase(Locale.ROOT)),
+                        record.title(),
                         record.logText(), record.stackTrace()));
                 saved = true;
                 imported++;
@@ -122,14 +123,13 @@ public class IncidentImportService {
     /** Collects ALL problems of a row, so the user can fix a row in one go instead of one error at a time. */
     private List<String> validate(ImportRecord r) {
         List<String> problems = new ArrayList<>();
-        requireText(problems, "service", r.service(), IncidentLimits.SERVICE_MAX);
+        optionalText(problems, "service", r.service(), IncidentLimits.SERVICE_MAX);
         requireText(problems, "title", r.title(), IncidentLimits.TITLE_MAX);
         optionalText(problems, "logText", r.logText(), IncidentLimits.LOG_TEXT_MAX);
         optionalText(problems, "stackTrace", r.stackTrace(), IncidentLimits.STACK_TRACE_MAX);
 
-        if (r.severity() == null) {
-            problems.add("severity is required");
-        } else if (!isSeverity(r.severity())) {
+        // Service and severity may be left out (set after the import), but a severity that IS given must be valid.
+        if (r.severity() != null && !isSeverity(r.severity())) {
             String shown = r.severity().length() > 30 ? r.severity().substring(0, 30) + "..." : r.severity();
             problems.add("severity '" + shown + "' is not valid; use one of "
                     + Arrays.stream(Severity.values()).map(Enum::name).collect(Collectors.joining(", ")));

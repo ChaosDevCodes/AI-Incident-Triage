@@ -24,7 +24,7 @@ import org.springframework.stereotype.Component;
 public class IncidentFileParser {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final List<String> REQUIRED = List.of("service", "severity", "title");
+    private static final List<String> REQUIRED = List.of("title");
     private static final List<String> FIELDS =
             List.of("service", "severity", "title", "logtext", "stacktrace", "rootcause", "fix");
 
