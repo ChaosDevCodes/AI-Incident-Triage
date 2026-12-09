@@ -1,6 +1,7 @@
 package com.incidenttriage.web;
 
 import com.incidenttriage.service.IncidentNotFoundException;
+import com.incidenttriage.service.InvalidRunbookException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -17,6 +18,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IncidentNotFoundException.class)
     ResponseEntity<ErrorResponse> notFound(IncidentNotFoundException ex) {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), null);
+    }
+
+    @ExceptionHandler(InvalidRunbookException.class)
+    ResponseEntity<ErrorResponse> invalidRunbook(InvalidRunbookException ex) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

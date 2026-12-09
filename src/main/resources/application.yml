@@ -15,6 +15,11 @@ spring:
   flyway:
     enabled: true
 
+  servlet:
+    multipart:
+      max-file-size: 1MB      # a runbook is text; reject anything bigger before reading it
+      max-request-size: 1MB
+
   data:
     web:
       pageable:
