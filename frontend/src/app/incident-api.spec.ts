@@ -66,6 +66,13 @@ describe('IncidentApi', () => {
     req.flush({});
   });
 
+  it('asks for suggestions read from the logs of one incident', () => {
+    api.suggestions('inc-1').subscribe();
+    const req = http.expectOne('/api/incidents/inc-1/suggestions');
+    expect(req.request.method).toBe('GET');
+    req.flush({ service: null, severity: null });
+  });
+
   it('sends only the fields given when classifying an incident', () => {
     api.classify('inc-1', { service: 'orders-api' }).subscribe();
     const req = http.expectOne('/api/incidents/inc-1');

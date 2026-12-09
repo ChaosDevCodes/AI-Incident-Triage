@@ -6,7 +6,7 @@ import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { describeError } from './api-error';
 import { IncidentApi } from './incident-api';
-import { ClassifyIncidentRequest, INSUFFICIENT_DATA, Incident, SEVERITIES, Severity, SimilarIncident, TriageResult } from './models';
+import { ClassifyIncidentRequest, INSUFFICIENT_DATA, Incident, LogHints, SEVERITIES, Severity, SimilarIncident, TriageResult } from './models';
 import { notBlank } from './validators';
 
 @Component({
@@ -41,6 +41,27 @@ import { notBlank } from './validators';
             This incident has no {{ !inc.service && !inc.severity ? 'service or severity' : !inc.service ? 'service' : 'severity' }}
             yet (for example because it was imported from logs). Set what you know:
           </p>
+          @if (hints(); as h) {
+            @if ((!inc.service && h.service) || (!inc.severity && h.severity)) {
+              <div class="suggestions">
+                <p class="hint">Detected in the logs. Nothing is saved until you press Save:</p>
+                <ul>
+                  @if (!inc.service && h.service; as s) {
+                    <li>
+                      Service <strong>{{ s.value }}</strong> <span class="muted">(from {{ s.basis }})</span>
+                      <button type="button" class="use-service secondary" (click)="useService(s.value)">Use</button>
+                    </li>
+                  }
+                  @if (!inc.severity && h.severity; as s) {
+                    <li>
+                      Severity <strong>{{ s.value }}</strong> <span class="muted">({{ s.basis }})</span>
+                      <button type="button" class="use-severity secondary" (click)="useSeverity(s.value)">Use</button>
+                    </li>
+                  }
+                </ul>
+              </div>
+            }
+          }
           <label>Service
             <input id="classify-service" type="text" formControlName="service" placeholder="e.g. orders-api" />
           </label>
@@ -204,6 +225,7 @@ export class IncidentDetail {
   protected readonly triageError = signal<string | null>(null);
 
   protected readonly severities = SEVERITIES;
+  protected readonly hints = signal<LogHints | null>(null);
   protected readonly classifying = signal(false);
   protected readonly classifyError = signal<string | null>(null);
   // Limit mirrors ClassifyIncidentRequest.java; both fields are optional, but one must be given.
@@ -257,6 +279,15 @@ export class IncidentDetail {
     });
   }
 
+  /** Copies a detected value into the form. The user still has to press Save. */
+  protected useService(value: string): void {
+    this.classifyForm.controls.service.setValue(value);
+  }
+
+  protected useSeverity(value: string): void {
+    this.classifyForm.controls.severity.setValue(value as Severity);
+  }
+
   protected classify(): void {
     if (!this.canClassify() || this.classifying()) return;
     const { service, severity } = this.classifyForm.getRawValue();
@@ -295,6 +326,16 @@ export class IncidentDetail {
     });
   }
 
+  /** Best effort: a failed suggestions request must not get in the way, the user can still type the values. */
+  private loadSuggestions(id: string): void {
+    this.requests.add(
+      this.api.suggestions(id).subscribe({
+        next: (found) => this.hints.set(found),
+        error: () => this.hints.set(null),
+      }),
+    );
+  }
+
   private load(id: string): void {
     // Drop everything from the previously shown incident, including requests still in flight.
     this.requests.unsubscribe();
@@ -311,6 +352,9 @@ export class IncidentDetail {
     this.triaging.set(false);
     this.resolveError.set(null);
     this.resolutionForm.reset();
+    this.classifyForm.reset();
+    this.classifyError.set(null);
+    this.hints.set(null);
 
     // The two calls are independent: a failed similarity search (e.g. Ollama down) must not hide the incident itself.
     this.requests.add(
@@ -318,6 +362,7 @@ export class IncidentDetail {
         next: (incident) => {
           this.incident.set(incident);
           this.incidentLoading.set(false);
+          if (!incident.service || !incident.severity) this.loadSuggestions(id);
         },
         error: (err) => {
           this.incidentError.set(describeError(err));

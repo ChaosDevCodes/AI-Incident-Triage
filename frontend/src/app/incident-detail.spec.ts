@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { IncidentDetail } from './incident-detail';
+import { LogHints } from './models';
 import { API_BASE_URL } from './api-config';
 import { all, incident, setValue, similar, text, triageResult } from './testing';
 
@@ -16,12 +17,19 @@ describe('IncidentDetail', () => {
   }
 
   /** Opens the page for inc-1 and answers the two requests it makes on load. */
-  async function open(inc = incident(), similarList = [similar()]) {
+  async function open(inc = incident(), similarList = [similar()], hints: LogHints | 'fail' = { service: null, severity: null }) {
     fixture.componentRef.setInput('id', 'inc-1');
     fixture.detectChanges();
     http.expectOne('/api/incidents/inc-1').flush(inc);
     http.expectOne('/api/incidents/inc-1/similar').flush(similarList);
     await settle();
+    // Suggestions are only requested for an incident that lacks a service or severity.
+    if (!inc.service || !inc.severity) {
+      const req = http.expectOne('/api/incidents/inc-1/suggestions');
+      if (hints === 'fail') req.flush('boom', { status: 500, statusText: 'Server Error' });
+      else req.flush(hints);
+      await settle();
+    }
   }
 
   const clickTriage = async () => {
@@ -220,7 +228,57 @@ describe('IncidentDetail', () => {
   describe('an incident imported without service and severity', () => {
     const unclassified = () => incident({ service: null, severity: null });
     const form = () => fixture.nativeElement.querySelector('form.classify-form') as HTMLFormElement | null;
-    const saveButton = () => fixture.nativeElement.querySelector('form.classify-form button') as HTMLButtonElement;
+    const saveButton = () => fixture.nativeElement.querySelector('form.classify-form button[type=submit]') as HTMLButtonElement;
+
+    const detected: LogHints = {
+      service: { value: 'orders-api', basis: 'service=orders-api' },
+      severity: { value: 'HIGH', basis: 'highest log level in the logs: ERROR' },
+    };
+
+    it('shows what was detected in the logs together with the evidence', async () => {
+      await open(unclassified(), [], detected);
+      const box = text(fixture, '.suggestions');
+      expect(box).toContain('orders-api');
+      expect(box).toContain('service=orders-api');
+      expect(box).toContain('HIGH');
+      expect(box).toContain('highest log level in the logs: ERROR');
+    });
+
+    it('fills the form when Use is clicked but saves nothing until the user confirms', async () => {
+      await open(unclassified(), [], detected);
+      (fixture.nativeElement.querySelector('button.use-service') as HTMLButtonElement).click();
+      (fixture.nativeElement.querySelector('button.use-severity') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect((fixture.nativeElement.querySelector('#classify-service') as HTMLInputElement).value).toBe('orders-api');
+      expect((fixture.nativeElement.querySelector('#classify-severity') as HTMLSelectElement).value).toBe('HIGH');
+      http.expectNone((r) => r.method === 'PATCH'); // nothing was sent yet
+
+      saveButton().click();
+      const req = http.expectOne('/api/incidents/inc-1');
+      expect(req.request.body).toEqual({ service: 'orders-api', severity: 'HIGH' });
+      req.flush(incident());
+      await settle();
+      expect(form()).toBeNull();
+    });
+
+    it('shows only the detected part and no box at all when nothing was detected', async () => {
+      await open(unclassified(), [], { service: null, severity: detected.severity });
+      expect(text(fixture, '.suggestions')).toContain('HIGH');
+      expect(fixture.nativeElement.querySelector('button.use-service')).toBeNull();
+    });
+
+    it('shows no suggestion box when the logs gave no clear signal', async () => {
+      await open(unclassified());
+      expect(fixture.nativeElement.querySelector('.suggestions')).toBeNull();
+      expect(form()).not.toBeNull();
+    });
+
+    it('still lets the user fill the form by hand when the suggestions request fails', async () => {
+      await open(unclassified(), [], 'fail');
+      expect(fixture.nativeElement.querySelector('.suggestions')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.error')).toBeNull();
+      expect(form()).not.toBeNull();
+    });
 
     it('says that service and severity are not set instead of printing null', async () => {
       await open(unclassified());

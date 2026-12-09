@@ -63,6 +63,18 @@ export interface IncidentFilters {
   status?: IncidentStatus | '';
 }
 
+/** A value read from the logs plus the evidence it came from. Only a suggestion until the user saves it. */
+export interface Hint {
+  value: string;
+  basis: string;
+}
+
+/** GET /api/incidents/{id}/suggestions: a null field means the logs gave no clear signal. */
+export interface LogHints {
+  service: Hint | null;
+  severity: Hint | null;
+}
+
 /** Body of PATCH /api/incidents/{id}: a field that is left out stays as it was; at least one is required. */
 export interface ClassifyIncidentRequest {
   service?: string;

@@ -19,6 +19,7 @@ No paid APIs, no cloud, all demo data is synthetic.
 | Record the real root cause and fix, so future triage improves | `POST /api/incidents/{id}/resolution` |
 | Upload a runbook (`.md` / `.txt`): chunked and embedded | `POST /api/runbooks` |
 | Set service and/or severity of an incident afterwards | `PATCH /api/incidents/{id}` |
+| See service/severity detected in an incident's logs (read-only) | `GET /api/incidents/{id}/suggestions` |
 | Import real incidents from a `.csv` or `.json` file (validate first with `dryRun=true`) | `POST /api/incidents/import` |
 | Load 30 synthetic incidents and 3 runbooks; repair the search index | `POST /api/admin/seed`, `POST /api/admin/reindex` |
 
@@ -210,7 +211,14 @@ ignored): only `title` is required; `logText`, `stackTrace`, `rootCause`, `fix`,
 `severity` is `LOW`, `MEDIUM`, `HIGH` or `CRITICAL` in any case (a value that is given but misspelled is reported, not
 dropped). Raw logs often say neither which service nor how severe, so leave them out and set them afterwards on the
 incident page, or with `PATCH /api/incidents/{id}` and `{"service":"orders-api","severity":"HIGH"}` (either one alone is fine).
-They are not guessed from the log text. `rootCause` and `fix` must be given together. JSON must
+They are not saved automatically: open the incident and the page shows what was **detected in the logs** with its evidence
+(`GET /api/incidents/{id}/suggestions`), and you press *Use* then *Save* to confirm.
+
+**What is detected:** a service from `service=x`, `service.name: x`, `"service":"x"`, `app=x` or `application_name=x`; a
+severity from `severity=high` (or `sev=`), otherwise from the highest log level found (`WARN`→MEDIUM, `ERROR`→HIGH,
+`FATAL`/`CRITICAL`→CRITICAL; `INFO`/`DEBUG` give nothing). Two different service names in one log give no suggestion, and
+the word "error" in a sentence does not count (levels are matched in upper case or as `level=error`). A suggestion is
+a hint, not a fact: an ERROR line does not always mean a HIGH incident, so you confirm it. `rootCause` and `fix` must be given together. JSON must
 be an array of objects. Samples: `examples/incidents-example.csv` and `.json` (synthetic).
 
 **What you get back** is a report, not just "ok":

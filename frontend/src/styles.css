@@ -109,3 +109,7 @@ code { background: #eceff4; padding: 0.05rem 0.35rem; border-radius: 4px; font-s
 
 .badge.unset { background: #eceff4; color: var(--muted); font-style: italic; }
 form.classify-form { display: grid; gap: 0.5rem; max-width: 28rem; margin: 0.75rem 0; }
+.suggestions { background: #eef6ff; border: 1px solid #c7defa; border-radius: 6px; padding: 0.5rem 0.75rem; }
+.suggestions ul { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.suggestions li { padding: 0.2rem 0; display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+.suggestions button { padding: 0.1rem 0.6rem; }

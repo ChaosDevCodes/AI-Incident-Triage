@@ -8,6 +8,7 @@ import {
   IncidentCreated,
   ClassifyIncidentRequest,
   ImportResult,
+  LogHints,
   IncidentFilters,
   ResolveIncidentRequest,
   SimilarIncident,
@@ -43,6 +44,11 @@ export class IncidentApi {
 
   triage(id: string): Observable<TriageResult> {
     return this.http.post<TriageResult>(`${this.base}/incidents/${id}/triage`, null);
+  }
+
+  /** What could be read from the incident's logs (service, severity) with the evidence. Saves nothing. */
+  suggestions(id: string): Observable<LogHints> {
+    return this.http.get<LogHints>(`${this.base}/incidents/${id}/suggestions`);
   }
 
   /** Sets service and/or severity afterwards (for incidents imported without them). */
