@@ -41,6 +41,32 @@ jobs:
             target/site/jacoco
           if-no-files-found: ignore
 
+  frontend:
+    name: Frontend tests and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # `npm ci` installs exactly what package-lock.json says, so CI and your laptop test the same dependencies.
+      - run: npm ci
+
+      # Karma + Jasmine in headless Chrome (preinstalled on the runner). No backend and no Ollama are needed:
+      # the specs replace HTTP with Angular's HttpTestingController.
+      - name: Unit tests
+        run: npm run test:ci
+
+      - name: Production build
+        run: npm run build
+
   docker-image:
     name: Build Docker image
     needs: build-and-test

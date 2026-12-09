@@ -1,0 +1,49 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import { API_BASE_URL } from './api-config';
+import {
+  CreateIncidentRequest,
+  Incident,
+  IncidentCreated,
+  IncidentFilters,
+  ResolveIncidentRequest,
+  SimilarIncident,
+  TriageResult,
+} from './models';
+
+/** The only place that knows the URLs of the backend. Components call these methods and never build URLs. */
+@Injectable({ providedIn: 'root' })
+export class IncidentApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = inject(API_BASE_URL);
+
+  list(filters: IncidentFilters = {}): Observable<Incident[]> {
+    let params = new HttpParams();
+    const service = filters.service?.trim();
+    if (service) params = params.set('service', service);
+    if (filters.severity) params = params.set('severity', filters.severity);
+    if (filters.status) params = params.set('status', filters.status);
+    return this.http.get<Incident[]>(`${this.base}/incidents`, { params });
+  }
+
+  get(id: string): Observable<Incident> {
+    return this.http.get<Incident>(`${this.base}/incidents/${id}`);
+  }
+
+  similar(id: string): Observable<SimilarIncident[]> {
+    return this.http.get<SimilarIncident[]>(`${this.base}/incidents/${id}/similar`);
+  }
+
+  create(request: CreateIncidentRequest): Observable<IncidentCreated> {
+    return this.http.post<IncidentCreated>(`${this.base}/incidents`, request);
+  }
+
+  triage(id: string): Observable<TriageResult> {
+    return this.http.post<TriageResult>(`${this.base}/incidents/${id}/triage`, null);
+  }
+
+  resolve(id: string, request: ResolveIncidentRequest): Observable<Incident> {
+    return this.http.post<Incident>(`${this.base}/incidents/${id}/resolution`, request);
+  }
+}

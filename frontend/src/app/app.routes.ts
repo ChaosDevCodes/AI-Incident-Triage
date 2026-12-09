@@ -1,0 +1,12 @@
+import { Routes } from '@angular/router';
+import { IncidentDetail } from './incident-detail';
+import { IncidentForm } from './incident-form';
+import { IncidentList } from './incident-list';
+
+export const routes: Routes = [
+  { path: '', pathMatch: 'full', redirectTo: 'incidents' },
+  { path: 'incidents', component: IncidentList },
+  { path: 'incidents/new', component: IncidentForm }, // must come before :id, or "new" would be read as an id
+  { path: 'incidents/:id', component: IncidentDetail },
+  { path: '**', redirectTo: 'incidents' },
+];
