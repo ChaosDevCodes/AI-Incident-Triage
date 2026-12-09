@@ -54,11 +54,15 @@ triage:
     max-request-bytes: 1048576   # 1 MB; larger bodies are rejected with 413 before parsing
   similarity:
     top-k: 5
-    min-score: 0.65   # cosine similarity floor; tune with the retrieval evaluation (phase g)
+    # Cosine similarity floors, calibrated on real nomic-embed-text scores (RetrievalEvaluationOllamaIT):
+    # related incidents scored >= 0.75, the best unrelated one <= 0.69, so 0.72 separates them.
+    min-score: 0.72
 
   retrieval:
     runbook-top-k: 3
-    runbook-min-score: 0.45   # lower than incidents: short query vs long chunk; tune with the evaluation
+    # Relevant runbook chunks scored 0.81-0.92; an unrelated incident still reached 0.54 (it was let through at 0.45
+    # and made the model cite things it was not given), so 0.70.
+    runbook-min-score: 0.70
 
   chunking:
     max-chars: 800      # ~200 tokens per runbook chunk

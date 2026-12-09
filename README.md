@@ -173,16 +173,17 @@ Every error, from any layer, has the same JSON shape, including a `requestId` th
 |---|---|---|
 | `spring.ai.ollama.chat.options.model` / `.format` | `llama3.2` / `json` | chat model; JSON mode |
 | `spring.ai.ollama.embedding.options.model` | `nomic-embed-text` | embedding model (must produce 768 dims; see migration `V2`) |
-| `triage.similarity.top-k` / `min-score` | `5` / `0.65` | similar incidents returned and the cosine similarity floor |
-| `triage.retrieval.runbook-top-k` / `runbook-min-score` | `3` / `0.45` | runbook chunks given to the LLM |
+| `triage.similarity.top-k` / `min-score` | `5` / `0.72` | similar incidents returned and the cosine similarity floor |
+| `triage.retrieval.runbook-top-k` / `runbook-min-score` | `3` / `0.70` | runbook chunks given to the LLM |
 | `triage.chunking.max-chars` / `overlap-chars` | `800` / `100` | runbook chunk size and overlap |
 | `triage.limits.max-request-bytes` | `1048576` | requests above this get 413 before parsing |
 | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `OLLAMA_URL` | localhost values | environment overrides |
 | `SPRING_PROFILES_ACTIVE=json` | off | one JSON object per log line |
 
-The similarity thresholds are **starting points, not measured values**. Choose them from real scores:
-`mvn test -Dtest=RetrievalEvaluationOllamaIT -Deval.ollama=true` prints a table of how similar known-related and
-unrelated incidents really are under your embedding model.
+The similarity thresholds were **calibrated on real `nomic-embed-text` scores**: related incidents scored 0.75-0.92, the
+best unrelated one 0.69 or less; relevant runbook chunks 0.81-0.92, an unrelated incident's best chunk 0.54. They come
+from a small fixture (10 incidents, 3 runbooks), so re-check them if you change the embedding model:
+`mvn test -Dtest=RetrievalEvaluationOllamaIT -Deval.ollama=true` prints the table.
 
 ## Tests
 
@@ -220,9 +221,14 @@ docs/INTERVIEW_NOTES.md             design decisions, alternatives, interview Q&
 
 ## Honest status
 
-- Everything above is covered by the 167 automated tests, except three things that need your machine:
-  **the quality of real model answers** (llama3.2 and nomic-embed-text were not available where this was built),
-  the opt-in `RetrievalEvaluationOllamaIT`, and the GitHub Actions workflow (syntax-checked, not run on GitHub).
-- The Spring AI Ollama client wiring was checked end to end against a stand-in HTTP server: embedding calls use
-  `nomic-embed-text`; chat calls use `llama3.2` with `format: json`, `stream: false` and a system plus user message.
-- No authentication, and the admin endpoints are open: this is a local demo. See the notes for what comes next.
+- Verified with the real models (`llama3.2`, `nomic-embed-text` via Ollama 0.40 on a 18 GB Mac): retrieval evaluation
+  recall@3 = 1.00 and MRR = 1.00; seeding takes about 2 seconds; a triage call takes 7-10 seconds and returned valid
+  JSON on the first attempt, citing a retrieved incident and a retrieved runbook chunk.
+- Running the real model found a bug the fake embedding could not: with the original runbook threshold (0.45) an
+  unrelated incident still pulled in three runbook chunks, the model cited an id it was not given, and the user got a
+  502. Raising the thresholds from the measured scores fixed it: that incident now gets "insufficient data" with no
+  model call.
+- Answer *quality* was checked on one case by reading it, not measured: the 3B model's answers are plausible and
+  grounded but generic. Confidence tends to be LOW or MEDIUM.
+- The GitHub Actions workflow is syntax-checked but not run on GitHub.
+- No authentication, and the admin endpoints are open: this is a local demo.
