@@ -6,6 +6,9 @@ import { IncidentApi } from './incident-api';
 import { CreateIncidentRequest, SEVERITIES, Severity } from './models';
 import { notBlank } from './validators';
 
+/** Same as the backend limit for logText and stackTrace (IncidentLimits.java). */
+const TEXT_MAX = 50_000;
+
 @Component({
   selector: 'app-incident-form',
   imports: [ReactiveFormsModule],
@@ -25,6 +28,10 @@ import { notBlank } from './validators';
       <label>Title *
         <input id="title" type="text" formControlName="title" placeholder="One line: what is broken?" />
       </label>
+      <p class="hint log-note">
+        Paste only the lines that matter (the error and a few lines around it). Logs or stack traces longer than
+        {{ textLimit }} characters are rejected.
+      </p>
       <label>Log text
         <textarea id="logText" formControlName="logText" rows="6" placeholder="Paste the relevant log lines"></textarea>
       </label>
@@ -32,6 +39,16 @@ import { notBlank } from './validators';
         <textarea id="stackTrace" formControlName="stackTrace" rows="6" placeholder="Paste the stack trace"></textarea>
       </label>
 
+      @if (form.controls.logText.errors?.['maxlength']) {
+        <p class="error too-long" role="alert">
+          Log text is too long ({{ form.controls.logText.value.length }} characters, maximum {{ textLimit }}). Paste only the relevant lines.
+        </p>
+      }
+      @if (form.controls.stackTrace.errors?.['maxlength']) {
+        <p class="error too-long" role="alert">
+          Stack trace is too long ({{ form.controls.stackTrace.value.length }} characters, maximum {{ textLimit }}). Paste only the relevant lines.
+        </p>
+      }
       @if (error(); as message) {
         <p class="error" role="alert">{{ message }}</p>
       }
@@ -46,6 +63,7 @@ export class IncidentForm {
   private readonly router = inject(Router);
 
   protected readonly severities = SEVERITIES;
+  protected readonly textLimit = TEXT_MAX.toLocaleString('en-US'); // "50,000"
   protected readonly submitting = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -54,8 +72,8 @@ export class IncidentForm {
     service: ['', [Validators.required, notBlank, Validators.maxLength(100)]],
     severity: ['MEDIUM' as Severity, Validators.required],
     title: ['', [Validators.required, notBlank, Validators.maxLength(300)]],
-    logText: ['', Validators.maxLength(50_000)],
-    stackTrace: ['', Validators.maxLength(50_000)],
+    logText: ['', Validators.maxLength(TEXT_MAX)],
+    stackTrace: ['', Validators.maxLength(TEXT_MAX)],
   });
 
   protected submit(): void {

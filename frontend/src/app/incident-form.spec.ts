@@ -106,4 +106,21 @@ describe('IncidentForm', () => {
     submit();
     http.expectOne('/api/incidents').flush({ ...incident(), similarIncidents: [], indexed: true });
   });
+
+  it('tells the user to paste only the relevant log lines, because over-long input is rejected', () => {
+    const note = fixture.nativeElement.querySelector('form .log-note') as HTMLElement;
+    expect(note).not.toBeNull();
+    expect(note.textContent).toContain('only the lines');
+    expect(note.textContent).toContain('rejected');
+    expect(note.textContent).toContain('50,000');
+  });
+
+  it('shows why the button is disabled when the log is over the limit', () => {
+    setValue(fixture, '#service', 'orders-api');
+    setValue(fixture, '#title', 'Pool exhausted');
+    setValue(fixture, '#logText', 'x'.repeat(50_001));
+    fixture.detectChanges();
+    expect(submitButton().disabled).toBeTrue();
+    expect(text(fixture, '.too-long')).toContain('Log text is too long');
+  });
 });
