@@ -1,0 +1,58 @@
+name: CI
+
+# Runs on every push and pull request. There is deliberately no deploy job: this project is local-only.
+on:
+  push:
+  pull_request:
+
+# A new push to the same branch/PR cancels the older run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build, test and coverage gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # `verify` compiles, runs unit tests and the Testcontainers integration tests (the runner has Docker),
+      # then JaCoCo enforces the service-layer coverage gate defined in pom.xml. No Ollama or network AI needed.
+      - name: Build, run all tests, enforce coverage gate
+        run: mvn -B verify
+
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            target/surefire-reports
+            target/site/jacoco
+          if-no-files-found: ignore
+
+  docker-image:
+    name: Build Docker image
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      # push: false  ->  only proves the image builds. Nothing is published anywhere.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          tags: incident-triage-assistant:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

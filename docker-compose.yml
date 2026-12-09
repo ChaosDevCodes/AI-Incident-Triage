@@ -15,6 +15,26 @@ services:
       timeout: 3s
       retries: 10
 
+  # Optional: run the application itself in Docker.
+  #   docker compose --profile app up --build
+  # Ollama on the host (native install, the default on a Mac) is reached through host.docker.internal.
+  # If you use the ollama profile below instead, start with:  OLLAMA_URL=http://ollama:11434 docker compose --profile app --profile ollama up --build
+  app:
+    build: .
+    profiles: ["app"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/triage
+      DB_USER: triage
+      DB_PASSWORD: triage
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # makes host.docker.internal work on Linux too
+    ports:
+      - "8080:8080"
+
   # Optional: run Ollama in Docker instead of installing it natively.
   #   docker compose --profile ollama up -d
   #   docker compose exec ollama ollama pull llama3.2
