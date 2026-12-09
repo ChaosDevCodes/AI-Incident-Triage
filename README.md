@@ -26,7 +26,8 @@ No paid APIs, no cloud, all demo data is synthetic.
 A small Angular 21 app in `frontend/` (standalone components, signals, plain CSS, no UI library):
 
 - **Incidents:** list with service, severity and status filters.
-- **New incident:** submit form with the same limits as the API.
+- **New incident:** submit form with the same limits as the API, and a note to paste only the relevant log lines.
+- **Import:** upload a `.csv` or `.json` file. *Check file* is a dry run that saves nothing; *Import* saves, and both show the report (counts and row-numbered problems).
 - **Incident detail:** similar past incidents with scores, a **Run triage** button (root cause, fixes, confidence, clickable
   references, and a clear "not enough data" message), and a form to record the resolution.
 - Loading and error states everywhere. Error messages show the backend's text and request id.
@@ -258,7 +259,7 @@ mvn verify       # unit + integration tests + coverage gate (needs Docker runnin
 | Integration | submit -> similar -> triage -> resolve, runbook upload and rollback, error handling, seeding, log contents | Spring Boot Test + Testcontainers (`pgvector/pgvector:pg16`) with a **deterministic fake embedding** and a **stub chat model** |
 | Threshold calibration | 40 incidents in 8 categories scored with the real model; unit-tested `ThresholdSelector` (precision-floor rule, AUC) runs in CI | `ThresholdCalibrationOllamaIT` (opt-in, needs Ollama) |
 | Retrieval evaluation | 10 labelled incidents (5 similar pairs) + 3 runbooks: is the right partner in the top 3? recall@3 and MRR, with a score table | `RetrievalEvaluationIT` (fake embedding, runs in CI); `RetrievalEvaluationOllamaIT` (real Ollama, opt-in) |
-| Frontend | 34 Jasmine/Karma specs: API client, error formatting, list/filters, form, detail page (similar, triage incl. insufficient data and errors, resolution) | `HttpTestingController` replaces the backend; runs in CI |
+| Frontend | 50 Jasmine/Karma specs: API client, error formatting, list/filters, form, import page (dry run, report, errors, double-click guard), detail page (similar, triage incl. insufficient data and errors, resolution) | `HttpTestingController` replaces the backend; runs in CI |
 | Coverage gate | JaCoCo: service package at least 90% lines and 80% branches (currently 100% / 92%) | enforced in `mvn verify` and in CI |
 
 ## CI
