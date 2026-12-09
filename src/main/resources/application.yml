@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: incident-triage-assistant
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/triage}
+    username: ${DB_USER:triage}
+    password: ${DB_PASSWORD:triage}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # Flyway owns the schema; Hibernate only checks entities match it.
+
+  flyway:
+    enabled: true
+
+  ai:
+    ollama:
+      base-url: ${OLLAMA_URL:http://localhost:11434}
+      chat:
+        options:
+          model: llama3.2
+          temperature: 0.1   # low temperature = more deterministic, less "creative" root causes
+      embedding:
+        options:
+          model: nomic-embed-text
+    vectorstore:
+      pgvector:
+        initialize-schema: false   # Flyway creates vector_store (V2 migration)
+        dimensions: 768            # must match the embedding model and the migration
+        distance-type: COSINE_DISTANCE
+        index-type: HNSW
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
