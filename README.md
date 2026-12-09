@@ -1,0 +1,228 @@
+# AI Incident Triage Assistant
+
+A Spring Boot REST service for on-call engineers. It ingests production incidents (logs and stack traces), finds
+similar past incidents using embeddings, and uses a local LLM with retrieval over past incidents and runbooks to
+suggest a likely root cause and fixes, **with references to the sources it used**. If nothing relevant is retrieved it
+says "insufficient data" instead of guessing.
+
+Everything is free and local: Ollama (models), PostgreSQL + pgvector (Docker), Testcontainers, GitHub Actions.
+No paid APIs, no cloud, all demo data is synthetic.
+
+## What it does
+
+| Capability | Endpoint |
+|---|---|
+| Submit an incident. Text is normalized, embedded, stored; similar past incidents are returned with scores | `POST /api/incidents` |
+| List (filters: `service`, `severity`, `status`) and fetch one | `GET /api/incidents`, `GET /api/incidents/{id}` |
+| Similar past incidents only (no LLM call) | `GET /api/incidents/{id}/similar` |
+| Triage: retrieve incidents and runbook chunks, build a grounded prompt, call the LLM, return validated JSON | `POST /api/incidents/{id}/triage` |
+| Record the real root cause and fix, so future triage improves | `POST /api/incidents/{id}/resolution` |
+| Upload a runbook (`.md` / `.txt`): chunked and embedded | `POST /api/runbooks` |
+| Load 30 synthetic incidents and 3 runbooks; repair the search index | `POST /api/admin/seed`, `POST /api/admin/reindex` |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Client([Engineer / curl]) --> C[Controllers<br/>web]
+    C --> S[Services<br/>incident, similarity, retrieval,<br/>triage, runbook, seed]
+    S --> N[LogNormalizer]
+    S --> K[MarkdownChunker]
+    S --> P[PromptBuilder<br/>+ prompt files]
+    S --> R[TriageResponseParser]
+    S --> L{{LlmClient}}
+    S --> V{{VectorIndex}}
+    S --> DB[(JPA repositories)]
+    L --> SA1[SpringAiLlmClient<br/>ChatModel]
+    V --> SA2[SpringAiVectorIndex<br/>VectorStore]
+    SA1 --> O[Ollama<br/>llama3.2]
+    SA2 --> E[Ollama<br/>nomic-embed-text]
+    SA2 --> PG[(PostgreSQL + pgvector<br/>vector_store)]
+    DB --> PG2[(PostgreSQL<br/>incidents, runbooks)]
+```
+
+The two diamond shapes are interfaces. Business logic depends on them, never on Spring AI directly, so tests replace
+the model and the vector store without touching any service code.
+
+### What happens on `POST /api/incidents/{id}/triage`
+
+```mermaid
+sequenceDiagram
+    participant U as Engineer
+    participant T as TriageService
+    participant R as RetrievalService
+    participant V as pgvector
+    participant M as LLM (Ollama)
+    U->>T: POST /triage
+    T->>R: retrieve(incident)
+    R->>V: similar incidents + runbook chunks
+    V-->>R: top matches with scores
+    alt no resolved incident and no runbook chunk
+        T-->>U: "insufficient data" (LLM is NOT called)
+    else useful context
+        T->>M: grounded prompt (ids, root causes, fixes, runbook text)
+        M-->>T: JSON text
+        T->>T: parse + validate (schema, cited ids must be in the context)
+        opt invalid output
+            T->>M: same prompt + what was wrong (one retry only)
+        end
+        T-->>U: validated JSON, or 502 if still invalid
+    end
+```
+
+## Run it locally
+
+**Prerequisites:** Java 21, Maven 3.9+, Docker, [Ollama](https://ollama.com/download).
+(If your default JDK is not 21, point `JAVA_HOME` at a 21 install before running Maven.)
+
+```bash
+# 1. PostgreSQL with pgvector
+docker compose up -d postgres
+
+# 2. Models (one-time download, a few GB)
+ollama pull llama3.2          # chat model
+ollama pull nomic-embed-text  # embedding model (768 dimensions)
+
+# 3. Run the app on http://localhost:8080  (Flyway creates the schema on startup)
+mvn spring-boot:run
+
+# 4. Load the demo data (30 incidents, 3 runbooks); takes a little while because every text is embedded
+curl -s -X POST localhost:8080/api/admin/seed
+```
+
+Model names and URLs are configuration, not code: see `spring.ai.ollama.*` in `src/main/resources/application.yml`.
+
+**Everything in Docker instead** (the app container reaches Ollama on your host):
+
+```bash
+docker compose --profile app up --build
+# or, with Ollama in Docker too:
+OLLAMA_URL=http://ollama:11434 docker compose --profile app --profile ollama up --build
+docker compose exec ollama ollama pull llama3.2 && docker compose exec ollama ollama pull nomic-embed-text
+```
+
+API docs: <http://localhost:8080/swagger-ui.html> (OpenAPI JSON at `/v3/api-docs`).
+
+## API examples
+
+```bash
+# Submit an incident. The response includes the closest past incidents and "indexed": true
+curl -s -X POST localhost:8080/api/incidents -H 'Content-Type: application/json' -d '{
+  "service": "orders-api",
+  "severity": "HIGH",
+  "title": "Checkout requests failing: database connection pool exhausted",
+  "logText": "2024-11-04T09:12:31.204Z ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms (total=50, active=50, idle=0, waiting=41)",
+  "stackTrace": "java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available\n\tat com.zenith.orders.OrderRepository.findById(OrderRepository.java:64)"
+}'
+# -> 201 { "id": "...", "status": "OPEN", "normalizedText": "... <TS> ERROR HikariPool-<NUM> ...",
+#          "similarIncidents": [ { "incidentId": "...", "title": "...", "status": "RESOLVED", "score": 0.9096 } ],
+#          "indexed": true }
+
+# List with filters (page/size are optional; size is capped at 100) and fetch one
+curl -s 'localhost:8080/api/incidents?service=orders-api&severity=HIGH&status=OPEN'
+curl -s localhost:8080/api/incidents/<id>
+
+# Similar past incidents only (no LLM involved)
+curl -s localhost:8080/api/incidents/<id>/similar
+
+# Triage
+curl -s -X POST localhost:8080/api/incidents/<id>/triage
+# -> 200 { "likelyRootCause": "...", "suggestedFixes": ["..."], "confidence": "MEDIUM",
+#          "references": [ { "incidentId": "...", "snippet": "..." }, { "runbookId": "...", "snippet": "..." } ] }
+# With nothing relevant retrieved:
+#    { "likelyRootCause": "insufficient data", "suggestedFixes": [], "confidence": "NONE", "references": [] }
+
+# Record the real root cause and fix (this is what makes future triage better)
+curl -s -X POST localhost:8080/api/incidents/<id>/resolution -H 'Content-Type: application/json' \
+  -d '{"rootCause": "A report query held connections for minutes", "fix": "Added a statement timeout and moved the report to a replica"}'
+
+# Upload a runbook (.md or .txt)
+curl -s -X POST localhost:8080/api/runbooks -F 'file=@src/main/resources/seed/runbooks/kafka-consumer-lag.md'
+
+# Demo data and index repair
+curl -s -X POST localhost:8080/api/admin/seed                # no-op if data already exists
+curl -s -X POST 'localhost:8080/api/admin/seed?force=true'   # seed anyway
+curl -s -X POST localhost:8080/api/admin/reindex             # re-embed every incident
+
+curl -s localhost:8080/actuator/health
+```
+
+### Error format and status codes
+
+Every error, from any layer, has the same JSON shape, including a `requestId` that is also sent back in the
+`X-Request-Id` response header (send your own `X-Request-Id` to correlate; unsafe values are replaced):
+
+```json
+{ "timestamp": "...", "status": 400, "error": "Bad Request",
+  "message": "Validation failed", "requestId": "...", "fieldErrors": { "title": "must not be blank" } }
+```
+
+| Status | When |
+|---|---|
+| 400 | validation failure, malformed JSON, unknown enum value, bad UUID, unsupported runbook type, empty file |
+| 404 | unknown incident or path |
+| 409 | incident already resolved |
+| 413 | request larger than 1 MB |
+| 502 | the LLM answered twice with invalid output (one retry is allowed) |
+| 503 | Ollama is unreachable (chat or embedding) |
+| 500 | anything unexpected; the message is generic and nothing internal is leaked |
+
+## Configuration (`application.yml`)
+
+| Property | Default | Meaning |
+|---|---|---|
+| `spring.ai.ollama.chat.options.model` / `.format` | `llama3.2` / `json` | chat model; JSON mode |
+| `spring.ai.ollama.embedding.options.model` | `nomic-embed-text` | embedding model (must produce 768 dims; see migration `V2`) |
+| `triage.similarity.top-k` / `min-score` | `5` / `0.65` | similar incidents returned and the cosine similarity floor |
+| `triage.retrieval.runbook-top-k` / `runbook-min-score` | `3` / `0.45` | runbook chunks given to the LLM |
+| `triage.chunking.max-chars` / `overlap-chars` | `800` / `100` | runbook chunk size and overlap |
+| `triage.limits.max-request-bytes` | `1048576` | requests above this get 413 before parsing |
+| `DB_URL`, `DB_USER`, `DB_PASSWORD`, `OLLAMA_URL` | localhost values | environment overrides |
+| `SPRING_PROFILES_ACTIVE=json` | off | one JSON object per log line |
+
+The similarity thresholds are **starting points, not measured values**. Choose them from real scores:
+`mvn test -Dtest=RetrievalEvaluationOllamaIT -Deval.ollama=true` prints a table of how similar known-related and
+unrelated incidents really are under your embedding model.
+
+## Tests
+
+```bash
+mvn verify       # unit + integration tests + coverage gate (needs Docker running; no Ollama, no network AI)
+```
+
+| Layer | What | How |
+|---|---|---|
+| Unit | log normalization, chunking, prompt building, LLM JSON parsing/validation (including malformed output), triage orchestration, retrieval, similarity, seed, vector adapter | JUnit 5 + Mockito; the LLM and vector store are mocked |
+| Integration | submit -> similar -> triage -> resolve, runbook upload and rollback, error handling, seeding, log contents | Spring Boot Test + Testcontainers (`pgvector/pgvector:pg16`) with a **deterministic fake embedding** and a **stub chat model** |
+| Retrieval evaluation | 10 labelled incidents (5 similar pairs) + 3 runbooks: is the right partner in the top 3? recall@3 and MRR, with a score table | `RetrievalEvaluationIT` (fake embedding, runs in CI); `RetrievalEvaluationOllamaIT` (real Ollama, opt-in) |
+| Coverage gate | JaCoCo: service package at least 90% lines and 80% branches (currently 100% / 92%) | enforced in `mvn verify` and in CI |
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request: `mvn verify` (all tests and the coverage gate),
+then a Docker image build with `push: false`. There is no deploy job.
+
+## Project layout
+
+```
+src/main/java/com/incidenttriage/
+  web/        controllers, request/response records, GlobalExceptionHandler, request-id and size-limit filters
+  service/    IncidentService, SimilarityService, RetrievalService, TriageService, RunbookService, SeedService
+  llm/        LlmClient (interface), SpringAiLlmClient, PromptBuilder, TriageResponseParser, TriageResult
+  vector/     VectorIndex (interface), SpringAiVectorIndex
+  normalize/  LogNormalizer         chunk/  MarkdownChunker        seed/  demo-data loader
+  domain/     entities and plain records     repository/  Spring Data repositories
+src/main/resources/
+  prompts/    triage-system.txt, triage-user.txt, triage-retry.txt   (prompt wording lives in files)
+  db/migration/  Flyway SQL        seed/  incidents.json + runbooks (synthetic)
+docs/INTERVIEW_NOTES.md             design decisions, alternatives, interview Q&A
+```
+
+## Honest status
+
+- Everything above is covered by the 167 automated tests, except three things that need your machine:
+  **the quality of real model answers** (llama3.2 and nomic-embed-text were not available where this was built),
+  the opt-in `RetrievalEvaluationOllamaIT`, and the GitHub Actions workflow (syntax-checked, not run on GitHub).
+- The Spring AI Ollama client wiring was checked end to end against a stand-in HTTP server: embedding calls use
+  `nomic-embed-text`; chat calls use `llama3.2` with `format: json`, `stream: false` and a system plus user message.
+- No authentication, and the admin endpoints are open: this is a local demo. See the notes for what comes next.
