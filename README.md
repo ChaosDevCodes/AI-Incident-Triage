@@ -20,6 +20,26 @@ No paid APIs, no cloud, all demo data is synthetic.
 | Upload a runbook (`.md` / `.txt`): chunked and embedded | `POST /api/runbooks` |
 | Load 30 synthetic incidents and 3 runbooks; repair the search index | `POST /api/admin/seed`, `POST /api/admin/reindex` |
 
+## Web UI (Angular)
+
+A small Angular 21 app in `frontend/` (standalone components, signals, plain CSS, no UI library):
+
+- **Incidents:** list with service, severity and status filters.
+- **New incident:** submit form with the same limits as the API.
+- **Incident detail:** similar past incidents with scores, a **Run triage** button (root cause, fixes, confidence, clickable
+  references, and a clear "not enough data" message), and a form to record the resolution.
+- Loading and error states everywhere. Error messages show the backend's text and request id.
+
+```bash
+# backend running on :8080 (see below), then:
+cd frontend && npm install && npm start      # http://localhost:4200
+npm test                                     # Jasmine + Karma, needs Chrome
+npm run test:ci                              # same, headless, as in CI
+```
+
+The API allows browser calls from `http://localhost:4200` only (`triage.cors.allowed-origins`). Runbook references in a
+triage answer are shown as labelled text, not links, because the API has no endpoint to read a single runbook.
+
 ## Architecture
 
 ```mermaid
@@ -196,6 +216,7 @@ mvn verify       # unit + integration tests + coverage gate (needs Docker runnin
 | Unit | log normalization, chunking, prompt building, LLM JSON parsing/validation (including malformed output), triage orchestration, retrieval, similarity, seed, vector adapter | JUnit 5 + Mockito; the LLM and vector store are mocked |
 | Integration | submit -> similar -> triage -> resolve, runbook upload and rollback, error handling, seeding, log contents | Spring Boot Test + Testcontainers (`pgvector/pgvector:pg16`) with a **deterministic fake embedding** and a **stub chat model** |
 | Retrieval evaluation | 10 labelled incidents (5 similar pairs) + 3 runbooks: is the right partner in the top 3? recall@3 and MRR, with a score table | `RetrievalEvaluationIT` (fake embedding, runs in CI); `RetrievalEvaluationOllamaIT` (real Ollama, opt-in) |
+| Frontend | 34 Jasmine/Karma specs: API client, error formatting, list/filters, form, detail page (similar, triage incl. insufficient data and errors, resolution) | `HttpTestingController` replaces the backend; runs in CI |
 | Coverage gate | JaCoCo: service package at least 90% lines and 80% branches (currently 100% / 92%) | enforced in `mvn verify` and in CI |
 
 ## CI
@@ -213,6 +234,7 @@ src/main/java/com/incidenttriage/
   vector/     VectorIndex (interface), SpringAiVectorIndex
   normalize/  LogNormalizer         chunk/  MarkdownChunker        seed/  demo-data loader
   domain/     entities and plain records     repository/  Spring Data repositories
+frontend/                           Angular UI (src/app: one file per screen + api client)
 src/main/resources/
   prompts/    triage-system.txt, triage-user.txt, triage-retry.txt   (prompt wording lives in files)
   db/migration/  Flyway SQL        seed/  incidents.json + runbooks (synthetic)
