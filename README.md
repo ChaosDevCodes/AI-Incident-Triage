@@ -193,17 +193,24 @@ Every error, from any layer, has the same JSON shape, including a `requestId` th
 |---|---|---|
 | `spring.ai.ollama.chat.options.model` / `.format` | `llama3.2` / `json` | chat model; JSON mode |
 | `spring.ai.ollama.embedding.options.model` | `nomic-embed-text` | embedding model (must produce 768 dims; see migration `V2`) |
-| `triage.similarity.top-k` / `min-score` | `5` / `0.72` | similar incidents returned and the cosine similarity floor |
+| `triage.similarity.top-k` / `min-score` | `5` / `0.68` | similar incidents returned and the cosine similarity floor |
 | `triage.retrieval.runbook-top-k` / `runbook-min-score` | `3` / `0.70` | runbook chunks given to the LLM |
 | `triage.chunking.max-chars` / `overlap-chars` | `800` / `100` | runbook chunk size and overlap |
 | `triage.limits.max-request-bytes` | `1048576` | requests above this get 413 before parsing |
 | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `OLLAMA_URL` | localhost values | environment overrides |
 | `SPRING_PROFILES_ACTIVE=json` | off | one JSON object per log line |
 
-The similarity thresholds were **calibrated on real `nomic-embed-text` scores**: related incidents scored 0.75-0.92, the
-best unrelated one 0.69 or less; relevant runbook chunks 0.81-0.92, an unrelated incident's best chunk 0.54. They come
-from a small fixture (10 incidents, 3 runbooks), so re-check them if you change the embedding model:
-`mvn test -Dtest=RetrievalEvaluationOllamaIT -Deval.ollama=true` prints the table.
+The similarity thresholds were **calibrated on real `nomic-embed-text` scores** using 40 synthetic incidents in 8 failure
+categories (same category = related; wording differs, they are not paraphrases):
+
+- Incidents (0.68): same-category pairs score 0.54-0.81 (median 0.67); the highest unrelated pairs reach 0.70-0.74. At
+  0.68, 83% of incidents get at least one related result and lists are 90% precise. Lower thresholds add almost no
+  coverage but double the noise; higher ones empty most lists (at the earlier 0.72, 47% of incidents got no results).
+- Runbooks (0.70): the right runbook scores 0.68-0.85, wrong ones at most 0.70 (92% precision, 80% recall).
+
+Re-check them if you change the embedding model, the normalizer or the runbooks:
+`mvn test -Dtest=ThresholdCalibrationOllamaIT -Deval.ollama=true` prints the score distributions and fails if the
+configured thresholds stop meeting the targets.
 
 ## Tests
 
@@ -215,6 +222,7 @@ mvn verify       # unit + integration tests + coverage gate (needs Docker runnin
 |---|---|---|
 | Unit | log normalization, chunking, prompt building, LLM JSON parsing/validation (including malformed output), triage orchestration, retrieval, similarity, seed, vector adapter | JUnit 5 + Mockito; the LLM and vector store are mocked |
 | Integration | submit -> similar -> triage -> resolve, runbook upload and rollback, error handling, seeding, log contents | Spring Boot Test + Testcontainers (`pgvector/pgvector:pg16`) with a **deterministic fake embedding** and a **stub chat model** |
+| Threshold calibration | 40 incidents in 8 categories scored with the real model; unit-tested `ThresholdSelector` (precision-floor rule, AUC) runs in CI | `ThresholdCalibrationOllamaIT` (opt-in, needs Ollama) |
 | Retrieval evaluation | 10 labelled incidents (5 similar pairs) + 3 runbooks: is the right partner in the top 3? recall@3 and MRR, with a score table | `RetrievalEvaluationIT` (fake embedding, runs in CI); `RetrievalEvaluationOllamaIT` (real Ollama, opt-in) |
 | Frontend | 34 Jasmine/Karma specs: API client, error formatting, list/filters, form, detail page (similar, triage incl. insufficient data and errors, resolution) | `HttpTestingController` replaces the backend; runs in CI |
 | Coverage gate | JaCoCo: service package at least 90% lines and 80% branches (currently 100% / 92%) | enforced in `mvn verify` and in CI |

@@ -1,0 +1,373 @@
+{
+ "_comment": "Synthetic incidents for calibrating similarity thresholds. 8 failure categories x 5 incidents. Same category = related. Wording differs within a category on purpose (not paraphrases). Incidents 1-3 are the tuning split, 4-5 the held-out split. Several categories are confusable by design (db-pool/thread-pool/timeout-cascade, disk-full/oom-heap).",
+ "incidents": [
+  {
+   "key": "db-pool-1",
+   "category": "db-pool",
+   "split": "tune",
+   "service": "orders-api",
+   "severity": "HIGH",
+   "title": "Order lookups failing with HikariPool connection timeout",
+   "logText": "ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms (total=40, active=40, idle=0, waiting=22)",
+   "stackTrace": "java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available\n\tat com.acme.orders.OrderRepository.findById(OrderRepository.java:42)"
+  },
+  {
+   "key": "db-pool-2",
+   "category": "db-pool",
+   "split": "tune",
+   "service": "billing-svc",
+   "severity": "MEDIUM",
+   "title": "Billing exports hang waiting for a JDBC connection",
+   "logText": "WARN Unable to acquire JDBC Connection; pool has no free connections maximumPoolSize=20 activeConnections=20"
+  },
+  {
+   "key": "db-pool-3",
+   "category": "db-pool",
+   "split": "tune",
+   "service": "profile-api",
+   "severity": "HIGH",
+   "title": "Profile API returns 500s: cannot get a database connection",
+   "logText": "CannotGetJdbcConnectionException: Failed to obtain JDBC Connection; nested exception is java.sql.SQLTransientConnectionException: HikariPool-2 - Connection is not available",
+   "stackTrace": "at org.springframework.jdbc.datasource.DataSourceUtils.getConnection(DataSourceUtils.java:82)"
+  },
+  {
+   "key": "db-pool-4",
+   "category": "db-pool",
+   "split": "holdout",
+   "service": "inventory-svc",
+   "severity": "HIGH",
+   "title": "Inventory sync stalls, every database connection is in use",
+   "logText": "connections in use 100/100, 57 threads blocked waiting for a connection from the pool"
+  },
+  {
+   "key": "db-pool-5",
+   "category": "db-pool",
+   "split": "holdout",
+   "service": "reporting-svc",
+   "severity": "MEDIUM",
+   "title": "Reporting service cannot open new database sessions",
+   "logText": "FATAL: remaining connection slots are reserved for non-replication superuser connections"
+  },
+  {
+   "key": "thread-pool-1",
+   "category": "thread-pool",
+   "split": "tune",
+   "service": "web-gateway",
+   "severity": "HIGH",
+   "title": "Requests queueing: all Tomcat worker threads are busy",
+   "logText": "WARN Tomcat thread pool exhausted: maxThreads=200 busy=200 queued requests=480"
+  },
+  {
+   "key": "thread-pool-2",
+   "category": "thread-pool",
+   "split": "tune",
+   "service": "notify-svc",
+   "severity": "MEDIUM",
+   "title": "RejectedExecutionException from the async notification executor",
+   "logText": "java.util.concurrent.RejectedExecutionException: Task rejected from ThreadPoolExecutor[Running, pool size = 16, active threads = 16, queued tasks = 100, completed tasks = 88312]",
+   "stackTrace": "at java.base/java.util.concurrent.ThreadPoolExecutor$AbortPolicy.rejectedExecution(ThreadPoolExecutor.java:2081)"
+  },
+  {
+   "key": "thread-pool-3",
+   "category": "thread-pool",
+   "split": "tune",
+   "service": "edge-proxy",
+   "severity": "HIGH",
+   "title": "Gateway latency spike: reactive event loop thread blocked",
+   "logText": "WARN Reactor Netty event loop thread blocked for 12000 ms; blocking call detected inside http handler"
+  },
+  {
+   "key": "thread-pool-4",
+   "category": "thread-pool",
+   "split": "holdout",
+   "service": "scheduler-svc",
+   "severity": "MEDIUM",
+   "title": "Scheduled jobs delayed: scheduler thread pool starved",
+   "logText": "Scheduled task sendReminders delayed by 340s: all 4 scheduler threads are occupied by long running job reindexAll"
+  },
+  {
+   "key": "thread-pool-5",
+   "category": "thread-pool",
+   "split": "holdout",
+   "service": "worker-svc",
+   "severity": "HIGH",
+   "title": "Workers idle while the queue grows, threads deadlocked",
+   "logText": "jstack: 32 threads WAITING on the same ReentrantLock owner=pool-3-thread-9; no progress for 20 minutes"
+  },
+  {
+   "key": "kafka-lag-1",
+   "category": "kafka-lag",
+   "split": "tune",
+   "service": "payments-proc",
+   "severity": "HIGH",
+   "title": "Consumer lag growing on the payments-events topic",
+   "logText": "WARN consumer group payments-processor lag=482113 on topic payments-events partitions=12"
+  },
+  {
+   "key": "kafka-lag-2",
+   "category": "kafka-lag",
+   "split": "tune",
+   "service": "order-projector",
+   "severity": "MEDIUM",
+   "title": "Order events processed minutes late after a rebalance storm",
+   "logText": "INFO Revoking previously assigned partitions; rebalance triggered 14 times in 10 minutes group=order-projector"
+  },
+  {
+   "key": "kafka-lag-3",
+   "category": "kafka-lag",
+   "split": "tune",
+   "service": "ledger-svc",
+   "severity": "HIGH",
+   "title": "Kafka consumers kicked out of the group: poll interval exceeded",
+   "logText": "ERROR CommitFailedException: Offset commit cannot be completed since the consumer is not part of an active group; time between subsequent calls to poll() exceeded max.poll.interval.ms=300000"
+  },
+  {
+   "key": "kafka-lag-4",
+   "category": "kafka-lag",
+   "split": "holdout",
+   "service": "notification-sender",
+   "severity": "MEDIUM",
+   "title": "Notification topic backlog after the email provider slowed down",
+   "logText": "consumer lag notification-sender=120934, records-consumed-rate dropped from 900/s to 12/s"
+  },
+  {
+   "key": "kafka-lag-5",
+   "category": "kafka-lag",
+   "split": "holdout",
+   "service": "search-indexer",
+   "severity": "MEDIUM",
+   "title": "Search indexer stopped consuming product-updates partitions",
+   "logText": "TimeoutException: Timeout of 60000ms expired before the position for partition product-updates-3 could be determined"
+  },
+  {
+   "key": "disk-full-1",
+   "category": "disk-full",
+   "split": "tune",
+   "service": "etl-runner",
+   "severity": "MEDIUM",
+   "title": "ETL job failed: no space left on device in /tmp",
+   "logText": "java.io.IOException: No space left on device writing /tmp/export-8812.csv",
+   "stackTrace": "at java.base/java.io.FileOutputStream.writeBytes(Native Method)"
+  },
+  {
+   "key": "disk-full-2",
+   "category": "disk-full",
+   "split": "tune",
+   "service": "k8s-node",
+   "severity": "HIGH",
+   "title": "Node disk 100 percent full, pods evicted",
+   "logText": "kubelet eviction manager: attempting to reclaim ephemeral-storage; DiskPressure=True nodefs.available below 10%"
+  },
+  {
+   "key": "disk-full-3",
+   "category": "disk-full",
+   "split": "tune",
+   "service": "orders-db",
+   "severity": "CRITICAL",
+   "title": "Postgres stopped accepting writes: WAL volume is full",
+   "logText": "PANIC: could not write to file pg_wal/xlogtemp.2210: No space left on device"
+  },
+  {
+   "key": "disk-full-4",
+   "category": "disk-full",
+   "split": "holdout",
+   "service": "app-host",
+   "severity": "MEDIUM",
+   "title": "Application logs filled the root volume",
+   "logText": "df: /var/log is 100% used; /var/log/app/app.log is 41G; logrotate is not running"
+  },
+  {
+   "key": "disk-full-5",
+   "category": "disk-full",
+   "split": "holdout",
+   "service": "build-agent",
+   "severity": "LOW",
+   "title": "Container image pulls failing: out of disk space on the build agent",
+   "logText": "write /var/lib/docker/tmp/GetImageBlob: no space left on device"
+  },
+  {
+   "key": "oom-heap-1",
+   "category": "oom-heap",
+   "split": "tune",
+   "service": "catalog-svc",
+   "severity": "HIGH",
+   "title": "Heap usage climbing steadily until the pod restarts",
+   "logText": "java.lang.OutOfMemoryError: Java heap space; GC overhead: 98% of time spent in garbage collection"
+  },
+  {
+   "key": "oom-heap-2",
+   "category": "oom-heap",
+   "split": "tune",
+   "service": "checkout-svc",
+   "severity": "HIGH",
+   "title": "Pod OOMKilled every few hours",
+   "logText": "Last State: Terminated Reason: OOMKilled Exit Code: 137; container memory limit is 1Gi"
+  },
+  {
+   "key": "oom-heap-3",
+   "category": "oom-heap",
+   "split": "tune",
+   "service": "admin-portal",
+   "severity": "MEDIUM",
+   "title": "Metaspace exhausted after repeated hot redeploys",
+   "logText": "java.lang.OutOfMemoryError: Metaspace"
+  },
+  {
+   "key": "oom-heap-4",
+   "category": "oom-heap",
+   "split": "holdout",
+   "service": "reports-svc",
+   "severity": "HIGH",
+   "title": "Report generation crashes with OutOfMemoryError on large exports",
+   "logText": "java.lang.OutOfMemoryError: Java heap space; result list held 4.2M rows",
+   "stackTrace": "at com.acme.reports.CsvBuilder.build(CsvBuilder.java:88)"
+  },
+  {
+   "key": "oom-heap-5",
+   "category": "oom-heap",
+   "split": "holdout",
+   "service": "session-svc",
+   "severity": "HIGH",
+   "title": "Memory leak: session cache grows without bound",
+   "logText": "heap histogram: org.acme.session.SessionEntry instances=18204331 retained size 9.1GB"
+  },
+  {
+   "key": "timeout-cascade-1",
+   "category": "timeout-cascade",
+   "split": "tune",
+   "service": "checkout-svc",
+   "severity": "HIGH",
+   "title": "Checkout latency p99 above 8 seconds: retry storm against recommendations",
+   "logText": "WARN Retrying call to recommendation-service attempt 3/3 after SocketTimeoutException: Read timed out"
+  },
+  {
+   "key": "timeout-cascade-2",
+   "category": "timeout-cascade",
+   "split": "tune",
+   "service": "api-gateway",
+   "severity": "CRITICAL",
+   "title": "Upstream timeouts cascade through the gateway",
+   "logText": "ERROR 504 Gateway Timeout from pricing-service after 10000ms; circuit breaker pricing is OPEN"
+  },
+  {
+   "key": "timeout-cascade-3",
+   "category": "timeout-cascade",
+   "split": "tune",
+   "service": "cart-svc",
+   "severity": "HIGH",
+   "title": "One slow dependency makes every request wait, then services fail one by one",
+   "logText": "WARN feign.RetryableException: Read timed out executing GET http://inventory/api/stock; no fallback configured"
+  },
+  {
+   "key": "timeout-cascade-4",
+   "category": "timeout-cascade",
+   "split": "holdout",
+   "service": "order-svc",
+   "severity": "HIGH",
+   "title": "Payment provider slowness caused order timeouts and queue buildup",
+   "logText": "java.net.SocketTimeoutException: Read timed out calling https://pay.example.test/charge after 5000ms"
+  },
+  {
+   "key": "timeout-cascade-5",
+   "category": "timeout-cascade",
+   "split": "holdout",
+   "service": "platform",
+   "severity": "MEDIUM",
+   "title": "Health checks flapping: dependent service timing out under load",
+   "logText": "Readiness probe failed: Get http://10.0.3.4:8080/health: context deadline exceeded (Client.Timeout exceeded while awaiting headers)"
+  },
+  {
+   "key": "npe-1",
+   "category": "npe",
+   "split": "tune",
+   "service": "profile-api",
+   "severity": "MEDIUM",
+   "title": "NullPointerException when loading a customer profile without an address",
+   "logText": "java.lang.NullPointerException: Cannot invoke \"Address.getCity()\" because \"customer.address\" is null",
+   "stackTrace": "at com.acme.profile.ProfileMapper.toDto(ProfileMapper.java:57)"
+  },
+  {
+   "key": "npe-2",
+   "category": "npe",
+   "split": "tune",
+   "service": "order-svc",
+   "severity": "MEDIUM",
+   "title": "Order confirmation fails with an NPE for guest checkout",
+   "logText": "java.lang.NullPointerException: Cannot invoke \"String.toLowerCase()\" because the return value of \"Order.getUserEmail()\" is null",
+   "stackTrace": "at com.acme.order.ConfirmationMailer.send(ConfirmationMailer.java:31)"
+  },
+  {
+   "key": "npe-3",
+   "category": "npe",
+   "split": "tune",
+   "service": "invoice-svc",
+   "severity": "HIGH",
+   "title": "Invoice service throws NullPointerException on a missing tax code",
+   "logText": "java.lang.NullPointerException: Cannot read field \"rate\" because \"taxCode\" is null",
+   "stackTrace": "at com.acme.invoice.TaxCalculator.apply(TaxCalculator.java:76)"
+  },
+  {
+   "key": "npe-4",
+   "category": "npe",
+   "split": "holdout",
+   "service": "promo-svc",
+   "severity": "MEDIUM",
+   "title": "Unboxing a null Integer crashes the discount calculation",
+   "logText": "java.lang.NullPointerException: Cannot invoke \"java.lang.Integer.intValue()\" because the return value of \"Promotion.getPercent()\" is null"
+  },
+  {
+   "key": "npe-5",
+   "category": "npe",
+   "split": "holdout",
+   "service": "webhook-svc",
+   "severity": "LOW",
+   "title": "NPE in the webhook handler when an optional header is absent",
+   "logText": "java.lang.NullPointerException: Cannot invoke \"java.util.Map.get(Object)\" because \"headers\" is null"
+  },
+  {
+   "key": "tls-cert-1",
+   "category": "tls-cert",
+   "split": "tune",
+   "service": "partner-client",
+   "severity": "HIGH",
+   "title": "Calls to the partner API fail: TLS certificate expired",
+   "logText": "javax.net.ssl.SSLHandshakeException: PKIX path validation failed: java.security.cert.CertPathValidatorException: validity check failed; certificate NotAfter has passed"
+  },
+  {
+   "key": "tls-cert-2",
+   "category": "tls-cert",
+   "split": "tune",
+   "service": "ingress",
+   "severity": "CRITICAL",
+   "title": "Ingress serves an expired certificate after cert-manager renewal failed",
+   "logText": "x509: certificate has expired or is not yet valid: current time is after the certificate NotAfter date"
+  },
+  {
+   "key": "tls-cert-3",
+   "category": "tls-cert",
+   "split": "tune",
+   "service": "mesh",
+   "severity": "HIGH",
+   "title": "mTLS handshake failures between services after a CA rotation",
+   "logText": "javax.net.ssl.SSLHandshakeException: Received fatal alert: unknown_ca"
+  },
+  {
+   "key": "tls-cert-4",
+   "category": "tls-cert",
+   "split": "holdout",
+   "service": "api-client",
+   "severity": "MEDIUM",
+   "title": "Clients get a certificate hostname mismatch after a load balancer change",
+   "logText": "javax.net.ssl.SSLPeerUnverifiedException: Certificate for <api.example.test> doesn't match any of the subject alternative names"
+  },
+  {
+   "key": "tls-cert-5",
+   "category": "tls-cert",
+   "split": "holdout",
+   "service": "batch-client",
+   "severity": "MEDIUM",
+   "title": "Java client rejects the server certificate: unable to find a valid certification path",
+   "logText": "sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target"
+  }
+ ]
+}

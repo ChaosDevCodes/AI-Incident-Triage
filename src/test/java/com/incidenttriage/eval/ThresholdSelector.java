@@ -80,4 +80,24 @@ public final class ThresholdSelector {
         double threshold = (bestLowestAccepted + (nextRejected == null ? 0.0 : nextRejected)) / 2.0;
         return Optional.of(at(pairs, threshold));
     }
+
+    /**
+     * Area under the ROC curve: the chance that a randomly picked related pair scores higher than a randomly picked
+     * unrelated pair (ties count half). 1.0 means some threshold separates them perfectly, 0.5 means the scores say
+     * nothing. It does not depend on any threshold, so it tells how good the embedding itself is.
+     */
+    public static double auc(List<ScoredPair> pairs) {
+        double wins = 0;
+        long combinations = 0;
+        for (ScoredPair r : pairs) {
+            if (!r.related()) continue;
+            for (ScoredPair u : pairs) {
+                if (u.related()) continue;
+                combinations++;
+                if (r.score() > u.score()) wins += 1;
+                else if (r.score() == u.score()) wins += 0.5;
+            }
+        }
+        return combinations == 0 ? 0.0 : wins / combinations;
+    }
 }

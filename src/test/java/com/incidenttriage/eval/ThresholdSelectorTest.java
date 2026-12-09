@@ -87,4 +87,25 @@ class ThresholdSelectorTest {
         List<ScoredPair> pairs = List.of(unrelated(0.95), related(0.9), related(0.8));
         assertThat(ThresholdSelector.choose(pairs, 0.9)).isEmpty();
     }
+
+    @Test
+    void aucIsOneWhenEveryRelatedPairOutscoresEveryUnrelatedPair() {
+        assertThat(ThresholdSelector.auc(List.of(related(0.9), related(0.8), unrelated(0.6), unrelated(0.5)))).isEqualTo(1.0);
+    }
+
+    @Test
+    void aucIsZeroWhenTheScoresAreExactlyBackwards() {
+        assertThat(ThresholdSelector.auc(List.of(related(0.3), unrelated(0.9)))).isEqualTo(0.0);
+    }
+
+    @Test
+    void aucCountsATieAsHalf() {
+        assertThat(ThresholdSelector.auc(List.of(related(0.7), unrelated(0.7)))).isEqualTo(0.5);
+    }
+
+    @Test
+    void aucIsTheShareOfRelatedUnrelatedCombinationsRankedCorrectly() {
+        // related {0.9, 0.6}, unrelated {0.8, 0.5}: (0.9>0.8) (0.9>0.5) (0.6<0.8) (0.6>0.5) -> 3 of 4
+        assertThat(ThresholdSelector.auc(List.of(related(0.9), related(0.6), unrelated(0.8), unrelated(0.5)))).isEqualTo(0.75);
+    }
 }

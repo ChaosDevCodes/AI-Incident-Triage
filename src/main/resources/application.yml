@@ -56,14 +56,18 @@ triage:
     max-request-bytes: 1048576   # 1 MB; larger bodies are rejected with 413 before parsing
   similarity:
     top-k: 5
-    # Cosine similarity floors, calibrated on real nomic-embed-text scores (RetrievalEvaluationOllamaIT):
-    # related incidents scored >= 0.75, the best unrelated one <= 0.69, so 0.72 separates them.
-    min-score: 0.72
+    # Cosine similarity floor, calibrated on real nomic-embed-text scores with 40 incidents in 8 failure categories
+    # (ThresholdCalibrationOllamaIT). Same-category pairs are NOT paraphrases: they score 0.54-0.81 (median 0.67), so
+    # the earlier 0.72 left almost half of all incidents with an empty list. At 0.68, 83% of incidents get a related
+    # result and lists are 90% precise; below that, noise doubles for no coverage gain; above it, coverage collapses.
+    min-score: 0.68
 
   retrieval:
     runbook-top-k: 3
-    # Relevant runbook chunks scored 0.81-0.92; an unrelated incident still reached 0.54 (it was let through at 0.45
-    # and made the model cite things it was not given), so 0.70.
+    # Right runbook scores 0.68-0.85, wrong or missing runbooks reach at most 0.70 (120 incident/runbook pairs).
+    # 0.70 gives 92% precision and 80% recall. There is a cliff just below: at 0.69 three wrong runbooks get through.
+    # Precision matters more than recall here: 0.45 once let irrelevant chunks through and made the model cite things
+    # it was not given. Only 15 pairs have a right runbook, so treat this as +/- 0.01.
     runbook-min-score: 0.70
 
   chunking:
