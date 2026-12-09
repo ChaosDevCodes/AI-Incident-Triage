@@ -151,4 +151,29 @@ class IncidentServiceTest {
 
         assertThatThrownBy(() -> service.resolve(id, "a", "b")).isInstanceOf(IncidentNotFoundException.class);
     }
+
+    @Test
+    void storeSavesAndIndexesButNeverRunsASimilaritySearch() {
+        when(repository.save(any(Incident.class))).thenAnswer(inv -> inv.getArgument(0));
+        var command = new SubmitIncidentCommand("orders-api", Severity.HIGH, "DB pool exhausted",
+                "2024-05-01T12:30:45Z ERROR HikariPool-1 timed out after 30000ms", null);
+
+        StoredIncident stored = service.store(command);
+
+        assertThat(stored.indexed()).isTrue();
+        assertThat(stored.incident().getNormalizedText()).contains("<TS> ERROR HikariPool-<NUM>");
+        verify(similarityService).index(stored.incident());
+        org.mockito.Mockito.verify(similarityService, org.mockito.Mockito.never()).findSimilar(any());
+    }
+
+    @Test
+    void storeStillSavesTheIncidentWhenIndexingFailsAndSaysItIsNotIndexed() {
+        when(repository.save(any(Incident.class))).thenAnswer(inv -> inv.getArgument(0));
+        org.mockito.Mockito.doThrow(new IllegalStateException("embedding down")).when(similarityService).index(any());
+
+        StoredIncident stored = service.store(new SubmitIncidentCommand("s", Severity.LOW, "t", null, null));
+
+        assertThat(stored.indexed()).isFalse();
+        assertThat(stored.incident().getId()).isNotNull();
+    }
 }

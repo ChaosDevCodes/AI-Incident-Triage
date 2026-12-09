@@ -40,14 +40,7 @@ public class IncidentService {
      * and the incident is returned with no matches (a reindex job would repair the gap; see interview notes).
      */
     public SubmissionResult submit(SubmitIncidentCommand command) {
-        // Title + logs + stack trace together describe the incident; this is what we will embed later.
-        String combined = Stream.of(command.title(), command.logText(), command.stackTrace())
-                .filter(Objects::nonNull)
-                .collect(Collectors.joining("\n"));
-        Incident incident = new Incident(command.service(), command.severity(), command.title(),
-                command.logText(), command.stackTrace(), normalizer.normalize(combined));
-        Incident saved = repository.save(incident);
-
+        Incident saved = save(command);
         // Search BEFORE indexing so the new incident can never be returned as similar to itself.
         List<SimilarIncident> similar = List.of();
         try {
@@ -55,14 +48,36 @@ public class IncidentService {
         } catch (RuntimeException e) {
             log.warn("Similarity search failed for incident {}: {}", saved.getId(), e.toString());
         }
-        boolean indexed = true;
+        return new SubmissionResult(saved, similar, tryIndex(saved));
+    }
+
+    /**
+     * Saves and indexes an incident WITHOUT searching for similar ones. Used by the bulk importer, where a similarity
+     * lookup per row would double the number of embedding calls for a result nobody reads.
+     */
+    public StoredIncident store(SubmitIncidentCommand command) {
+        Incident saved = save(command);
+        return new StoredIncident(saved, tryIndex(saved));
+    }
+
+    private Incident save(SubmitIncidentCommand command) {
+        // Title + logs + stack trace together describe the incident; this is what we will embed later.
+        String combined = Stream.of(command.title(), command.logText(), command.stackTrace())
+                .filter(Objects::nonNull)
+                .collect(Collectors.joining("\n"));
+        Incident incident = new Incident(command.service(), command.severity(), command.title(),
+                command.logText(), command.stackTrace(), normalizer.normalize(combined));
+        return repository.save(incident);
+    }
+
+    private boolean tryIndex(Incident saved) {
         try {
             similarityService.index(saved);
+            return true;
         } catch (RuntimeException e) {
-            indexed = false;
             log.warn("Indexing failed for incident {}; it will not be searchable: {}", saved.getId(), e.toString());
+            return false;
         }
-        return new SubmissionResult(saved, similar, indexed);
     }
 
     /**
