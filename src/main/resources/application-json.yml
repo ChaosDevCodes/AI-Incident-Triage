@@ -1,0 +1,6 @@
+# Activate with SPRING_PROFILES_ACTIVE=json to emit one JSON object per log line (Logstash format),
+# including every key-value pair and the request id, ready for a log shipper.
+logging:
+  structured:
+    format:
+      console: logstash

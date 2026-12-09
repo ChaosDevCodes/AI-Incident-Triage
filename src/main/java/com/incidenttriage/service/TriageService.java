@@ -10,6 +10,7 @@ import com.incidenttriage.llm.TriageResponseParser;
 import com.incidenttriage.llm.TriageResult;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -40,31 +41,53 @@ public class TriageService {
     }
 
     public TriageResult triage(UUID incidentId) {
+        long start = System.nanoTime();
         Incident incident = incidentService.get(incidentId);
         RetrievalResult retrieval = retrievalService.retrieve(incident);
 
         // Anti-hallucination gate #1: with nothing to ground on, an LLM would just invent a plausible cause.
         if (!retrieval.hasUsefulContext()) {
+            logSummary(incidentId, "INSUFFICIENT_DATA", 0, retrieval, 0, start);
             return TriageResult.insufficientData();
         }
 
         BuiltPrompt prompt = promptBuilder.build(incident, retrieval);
         String problem = null;
+        long llmNanos = 0;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             BuiltPrompt toSend = problem == null ? prompt : promptBuilder.withCorrection(prompt, problem);
+            long llmStart = System.nanoTime();
             String raw = llmClient.complete(toSend.system(), toSend.user());
+            llmNanos += System.nanoTime() - llmStart;
             try {
                 TriageResult result = parser.parse(raw);
                 requireReferencesInContext(result, retrieval);
+                logSummary(incidentId, "OK", attempt, retrieval, llmNanos, start);
                 return result;
             } catch (InvalidLlmOutputException e) {
                 problem = e.getMessage();
+                // The validation message describes the shape problem only; it never includes the model's raw text.
                 log.warn("Invalid LLM output for incident {} (attempt {}/{}): {}",
                         incidentId, attempt, MAX_ATTEMPTS, problem);
             }
         }
+        logSummary(incidentId, "INVALID_LLM_OUTPUT", MAX_ATTEMPTS, retrieval, llmNanos, start);
         throw new LlmOutputException("The language model did not return a valid triage answer after "
                 + MAX_ATTEMPTS + " attempts. Last problem: " + problem);
+    }
+
+    /** One structured line per triage: what was retrieved, how many LLM attempts, where the time went. */
+    private void logSummary(UUID incidentId, String outcome, int attempts, RetrievalResult retrieval,
+                            long llmNanos, long startNanos) {
+        log.atInfo().setMessage("triage completed")
+                .addKeyValue("incidentId", incidentId)
+                .addKeyValue("outcome", outcome)
+                .addKeyValue("attempts", attempts)
+                .addKeyValue("similarIncidents", retrieval.incidents().size())
+                .addKeyValue("runbookHits", retrieval.runbookHits().size())
+                .addKeyValue("llmLatencyMs", TimeUnit.NANOSECONDS.toMillis(llmNanos))
+                .addKeyValue("totalLatencyMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos))
+                .log();
     }
 
     /** Anti-hallucination gate #2: every cited id must be one we actually put in the prompt. */

@@ -22,6 +22,7 @@ import com.incidenttriage.llm.LlmUnavailableException;
 import com.incidenttriage.llm.PromptBuilder;
 import com.incidenttriage.llm.TriageResponseParser;
 import com.incidenttriage.llm.TriageResult;
+import com.incidenttriage.support.LogCapture;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -172,5 +173,48 @@ class TriageServiceTest {
         assertThatThrownBy(() -> service.triage(id)).isInstanceOf(IncidentNotFoundException.class);
         verify(retrievalService, never()).retrieve(org.mockito.ArgumentMatchers.any());
         verifyNoInteractions(llmClient);
+    }
+
+    @Test
+    void logsOneStructuredSummaryWithRetrievalCountsAttemptsAndLatency() {
+        retrievalFindsThePastIncident();
+        when(llmClient.complete(anyString(), anyString())).thenReturn(llmJson("HIGH", "incidentId", past.getId()));
+
+        try (LogCapture logs = LogCapture.of(TriageService.class)) {
+            service.triage(current.getId());
+
+            var fields = LogCapture.fields(logs.event("triage completed"));
+            assertThat(fields).containsEntry("incidentId", current.getId())
+                    .containsEntry("outcome", "OK").containsEntry("attempts", 1)
+                    .containsEntry("similarIncidents", 1).containsEntry("runbookHits", 0);
+            assertThat((Long) fields.get("llmLatencyMs")).isGreaterThanOrEqualTo(0);
+            assertThat((Long) fields.get("totalLatencyMs")).isGreaterThanOrEqualTo(0);
+        }
+    }
+
+    @Test
+    void logsInsufficientDataOutcomeWithoutAnyLlmLatency() {
+        when(retrievalService.retrieve(current)).thenReturn(new RetrievalResult(List.of(), List.of()));
+
+        try (LogCapture logs = LogCapture.of(TriageService.class)) {
+            service.triage(current.getId());
+
+            assertThat(LogCapture.fields(logs.event("triage completed")))
+                    .containsEntry("outcome", "INSUFFICIENT_DATA").containsEntry("attempts", 0)
+                    .containsEntry("llmLatencyMs", 0L);
+        }
+    }
+
+    @Test
+    void logsInvalidOutputOutcomeAfterTheRetryAlsoFails() {
+        retrievalFindsThePastIncident();
+        when(llmClient.complete(anyString(), anyString())).thenReturn("nope", "still nope");
+
+        try (LogCapture logs = LogCapture.of(TriageService.class)) {
+            assertThatThrownBy(() -> service.triage(current.getId())).isInstanceOf(LlmOutputException.class);
+
+            assertThat(LogCapture.fields(logs.event("triage completed")))
+                    .containsEntry("outcome", "INVALID_LLM_OUTPUT").containsEntry("attempts", 2);
+        }
     }
 }

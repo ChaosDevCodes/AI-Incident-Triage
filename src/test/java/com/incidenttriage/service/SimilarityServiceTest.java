@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.incidenttriage.domain.Incident;
 import com.incidenttriage.domain.Severity;
 import com.incidenttriage.repository.IncidentRepository;
+import com.incidenttriage.support.LogCapture;
 import com.incidenttriage.vector.DocType;
 import com.incidenttriage.vector.VectorEntry;
 import com.incidenttriage.vector.VectorIndex;
@@ -107,5 +108,23 @@ class SimilarityServiceTest {
         service().index(i);
 
         verify(vectorIndex).upsert(new VectorEntry(i.getId(), DocType.INCIDENT, i.getId(), "pool exhausted"));
+    }
+
+    @Test
+    void logsSimilaritySearchResultCountTopScoreAndLatency() {
+        Incident self = incident("pool exhausted");
+        Incident a = incident("pool timeout");
+        when(vectorIndex.search(any(), any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyDouble())).thenReturn(List.of(match(a, 0.91)));
+        when(repository.findAllById(any())).thenReturn(List.of(a));
+
+        try (LogCapture logs = LogCapture.of(SimilarityService.class)) {
+            service().findSimilar(self);
+
+            var fields = LogCapture.fields(logs.event("similarity search completed"));
+            assertThat(fields).containsEntry("incidentId", self.getId()).containsEntry("results", 1)
+                    .containsEntry("topScore", 0.91);
+            assertThat((Long) fields.get("latencyMs")).isGreaterThanOrEqualTo(0);
+        }
     }
 }

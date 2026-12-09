@@ -64,6 +64,11 @@ triage:
     max-chars: 800      # ~200 tokens per runbook chunk
     overlap-chars: 100  # shared text between neighbouring chunks of a long section
 
+logging:
+  pattern:
+    # %kvp prints the structured key=value pairs of fluent log calls; %X{requestId} comes from RequestIdFilter.
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{requestId:-}] %logger{24} : %msg%kvp%n"
+
 management:
   endpoints:
     web:

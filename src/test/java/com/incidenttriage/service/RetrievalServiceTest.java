@@ -10,6 +10,7 @@ import com.incidenttriage.domain.Runbook;
 import com.incidenttriage.domain.Severity;
 import com.incidenttriage.domain.SimilarIncident;
 import com.incidenttriage.repository.RunbookRepository;
+import com.incidenttriage.support.LogCapture;
 import com.incidenttriage.vector.DocType;
 import com.incidenttriage.vector.VectorIndex;
 import com.incidenttriage.vector.VectorMatch;
@@ -81,5 +82,24 @@ class RetrievalServiceTest {
                 .thenReturn(List.of());
 
         assertThat(service().retrieve(current).hasUsefulContext()).isFalse();
+    }
+
+    @Test
+    void logsRunbookRetrievalCountsTopScoreAndLatency() {
+        Incident current = incident();
+        Runbook runbook = new Runbook("Pool exhaustion", "pool.md");
+        when(similarityService.findSimilar(current)).thenReturn(List.of());
+        when(vectorIndex.search("pool exhausted", DocType.RUNBOOK_CHUNK, 3, 0.55)).thenReturn(List.of(
+                new VectorMatch(UUID.randomUUID(), runbook.getId(), DocType.RUNBOOK_CHUNK, "x", 0.81)));
+        when(runbookRepository.findAllById(any())).thenReturn(List.of(runbook));
+
+        try (LogCapture logs = LogCapture.of(RetrievalService.class)) {
+            service().retrieve(current);
+
+            var fields = LogCapture.fields(logs.event("retrieval completed"));
+            assertThat(fields).containsEntry("incidentId", current.getId()).containsEntry("runbookHits", 1)
+                    .containsEntry("topRunbookScore", 0.81);
+            assertThat((Long) fields.get("latencyMs")).isGreaterThanOrEqualTo(0);
+        }
     }
 }

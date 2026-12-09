@@ -10,12 +10,17 @@ import com.incidenttriage.vector.VectorMatch;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class SimilarityService {
+
+    private static final Logger log = LoggerFactory.getLogger(SimilarityService.class);
 
     private final VectorIndex vectorIndex;
     private final IncidentRepository repository;
@@ -30,6 +35,19 @@ public class SimilarityService {
 
     /** Past incidents most similar to {@code incident}, best first, never including the incident itself. */
     public List<SimilarIncident> findSimilar(Incident incident) {
+        long start = System.nanoTime();
+        List<SimilarIncident> result = search(incident);
+        // Only ids, counts, scores and timing are logged: never incident text (it may contain secrets).
+        log.atInfo().setMessage("similarity search completed")
+                .addKeyValue("incidentId", incident.getId())
+                .addKeyValue("results", result.size())
+                .addKeyValue("topScore", result.isEmpty() ? 0.0 : result.get(0).score())
+                .addKeyValue("latencyMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start))
+                .log();
+        return result;
+    }
+
+    private List<SimilarIncident> search(Incident incident) {
         // Ask for one extra hit: if the incident is already indexed it will match itself with score 1.0.
         List<VectorMatch> matches = vectorIndex.search(
                 incident.getNormalizedText(), DocType.INCIDENT, properties.topK() + 1, properties.minScore());
