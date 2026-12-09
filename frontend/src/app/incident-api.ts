@@ -6,6 +6,7 @@ import {
   CreateIncidentRequest,
   Incident,
   IncidentCreated,
+  ClassifyIncidentRequest,
   ImportResult,
   IncidentFilters,
   ResolveIncidentRequest,
@@ -42,6 +43,11 @@ export class IncidentApi {
 
   triage(id: string): Observable<TriageResult> {
     return this.http.post<TriageResult>(`${this.base}/incidents/${id}/triage`, null);
+  }
+
+  /** Sets service and/or severity afterwards (for incidents imported without them). */
+  classify(id: string, request: ClassifyIncidentRequest): Observable<Incident> {
+    return this.http.patch<Incident>(`${this.base}/incidents/${id}`, request);
   }
 
   resolve(id: string, request: ResolveIncidentRequest): Observable<Incident> {

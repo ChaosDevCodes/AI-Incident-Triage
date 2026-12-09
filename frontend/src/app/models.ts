@@ -9,8 +9,9 @@ export const STATUSES: IncidentStatus[] = ['OPEN', 'RESOLVED'];
 
 export interface Incident {
   id: string;
-  service: string;
-  severity: Severity;
+  /** null for incidents imported from raw logs, until set with PATCH /api/incidents/{id} */
+  service: string | null;
+  severity: Severity | null;
   title: string;
   logText: string | null;
   stackTrace: string | null;
@@ -31,8 +32,8 @@ export interface IncidentCreated extends Incident {
 
 export interface SimilarIncident {
   incidentId: string;
-  service: string;
-  severity: Severity;
+  service: string | null;
+  severity: Severity | null;
   title: string;
   status: IncidentStatus;
   /** cosine similarity, 0..1 */
@@ -60,6 +61,12 @@ export interface IncidentFilters {
   service?: string;
   severity?: Severity | '';
   status?: IncidentStatus | '';
+}
+
+/** Body of PATCH /api/incidents/{id}: a field that is left out stays as it was; at least one is required. */
+export interface ClassifyIncidentRequest {
+  service?: string;
+  severity?: Severity;
 }
 
 export interface CreateIncidentRequest {

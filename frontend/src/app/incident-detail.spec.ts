@@ -216,4 +216,82 @@ describe('IncidentDetail', () => {
       expect(fixture.nativeElement.querySelector('form.resolution-form')).not.toBeNull();
     });
   });
+
+  describe('an incident imported without service and severity', () => {
+    const unclassified = () => incident({ service: null, severity: null });
+    const form = () => fixture.nativeElement.querySelector('form.classify-form') as HTMLFormElement | null;
+    const saveButton = () => fixture.nativeElement.querySelector('form.classify-form button') as HTMLButtonElement;
+
+    it('says that service and severity are not set instead of printing null', async () => {
+      await open(unclassified());
+      const meta = text(fixture, '.meta');
+      expect(meta).toContain('service not set');
+      expect(meta).toContain('severity not set');
+      expect(meta).not.toContain('null');
+    });
+
+    it('does not show the form when both are already set', async () => {
+      await open();
+      expect(form()).toBeNull();
+    });
+
+    it('keeps Save disabled until something is entered', async () => {
+      await open(unclassified());
+      expect(form()).not.toBeNull();
+      expect(saveButton().disabled).toBeTrue();
+      setValue(fixture, '#classify-service', '   ');
+      fixture.detectChanges();
+      expect(saveButton().disabled).toBeTrue();
+      setValue(fixture, '#classify-service', 'orders-api');
+      fixture.detectChanges();
+      expect(saveButton().disabled).toBeFalse();
+    });
+
+    it('sends what was entered, then shows the saved values and hides the form', async () => {
+      await open(unclassified());
+      setValue(fixture, '#classify-service', ' orders-api ');
+      setValue(fixture, '#classify-severity', 'HIGH');
+      fixture.detectChanges();
+      saveButton().click();
+      fixture.detectChanges();
+      expect(saveButton().disabled).toBeTrue();
+
+      const req = http.expectOne('/api/incidents/inc-1');
+      expect(req.request.method).toBe('PATCH');
+      expect(req.request.body).toEqual({ service: 'orders-api', severity: 'HIGH' });
+      req.flush(incident());
+      await settle();
+
+      expect(text(fixture, '.meta')).toContain('orders-api');
+      expect(text(fixture, '.meta')).toContain('HIGH');
+      expect(form()).toBeNull();
+    });
+
+    it('can set just one of them and keeps the form for the other', async () => {
+      await open(unclassified());
+      setValue(fixture, '#classify-severity', 'LOW');
+      fixture.detectChanges();
+      saveButton().click();
+      const req = http.expectOne('/api/incidents/inc-1');
+      expect(req.request.body).toEqual({ severity: 'LOW' });
+      req.flush(incident({ service: null, severity: 'LOW' }));
+      await settle();
+      expect(form()).not.toBeNull();
+      expect(text(fixture, '.meta')).toContain('service not set');
+    });
+
+    it('shows the server message when saving fails and lets the user try again', async () => {
+      await open(unclassified());
+      setValue(fixture, '#classify-service', 'orders-api');
+      fixture.detectChanges();
+      saveButton().click();
+      http.expectOne('/api/incidents/inc-1').flush(
+        { status: 400, message: 'service must not be blank', requestId: 'r-3' },
+        { status: 400, statusText: 'Bad Request' },
+      );
+      await settle();
+      expect(text(fixture, 'form.classify-form .error')).toContain('service must not be blank');
+      expect(saveButton().disabled).toBeFalse();
+    });
+  });
 });

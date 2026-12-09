@@ -50,8 +50,14 @@ import { Incident, IncidentFilters, IncidentStatus, SEVERITIES, STATUSES, Severi
           @for (i of incidents(); track i.id) {
             <tr>
               <td><a [routerLink]="['/incidents', i.id]">{{ i.title }}</a></td>
-              <td>{{ i.service }}</td>
-              <td><span [class]="'badge sev-' + i.severity">{{ i.severity }}</span></td>
+              <td>{{ i.service ?? 'not set' }}</td>
+              <td>
+                @if (i.severity) {
+                  <span [class]="'badge sev-' + i.severity">{{ i.severity }}</span>
+                } @else {
+                  <span class="muted">not set</span>
+                }
+              </td>
               <td><span [class]="'badge st-' + i.status">{{ i.status }}</span></td>
               <td>{{ i.createdAt | date: 'medium' }}</td>
             </tr>

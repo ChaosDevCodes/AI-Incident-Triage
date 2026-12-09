@@ -34,9 +34,10 @@ describe('IncidentImport', () => {
 
   it('explains the file format and the limits before the user picks anything', () => {
     const note = text(fixture, '.import-note');
+    expect(note).toContain('title');
     expect(note).toContain('service');
     expect(note).toContain('severity');
-    expect(note).toContain('title');
+    expect(note).toContain('after the import');
     expect(note).toContain('1 MB');
     expect(note).toContain('only the lines');
   });

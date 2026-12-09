@@ -16,10 +16,12 @@ const MAX_FILE_BYTES = 1_048_576;
 
     <section class="import-note card">
       <p>
-        Upload a <strong>.csv</strong> or <strong>.json</strong> file of past incidents. Required columns:
-        <code>service</code>, <code>severity</code> (LOW, MEDIUM, HIGH or CRITICAL) and <code>title</code>. Optional:
-        <code>logText</code>, <code>stackTrace</code>, <code>rootCause</code> and <code>fix</code>. Give the last two
-        together to import an incident that is already resolved: that is what triage learns from.
+        Upload a <strong>.csv</strong> or <strong>.json</strong> file of past incidents. The only required column is
+        <code>title</code>. Optional: <code>logText</code>, <code>stackTrace</code>, <code>rootCause</code>,
+        <code>fix</code>, and <code>service</code> and <code>severity</code> (LOW, MEDIUM, HIGH or CRITICAL). If your
+        logs do not say which service or how severe, leave those out and set them on each incident after the import.
+        Give <code>rootCause</code> and <code>fix</code> together to import an incident that is already resolved: that
+        is what triage learns from.
       </p>
       <p>
         Limits: a file up to 1 MB with at most 1,000 rows, and each log or stack trace up to 50,000 characters. Paste

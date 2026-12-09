@@ -66,6 +66,14 @@ describe('IncidentApi', () => {
     req.flush({});
   });
 
+  it('sends only the fields given when classifying an incident', () => {
+    api.classify('inc-1', { service: 'orders-api' }).subscribe();
+    const req = http.expectOne('/api/incidents/inc-1');
+    expect(req.request.method).toBe('PATCH');
+    expect(req.request.body).toEqual({ service: 'orders-api' });
+    req.flush({});
+  });
+
   it('sends dryRun=false for a real import', () => {
     api.importFile(new File(['x'], 'a.json'), false).subscribe();
     const req = http.expectOne((r) => r.url === '/api/incidents/import');

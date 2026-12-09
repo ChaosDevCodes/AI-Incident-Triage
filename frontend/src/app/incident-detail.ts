@@ -1,11 +1,12 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { describeError } from './api-error';
 import { IncidentApi } from './incident-api';
-import { INSUFFICIENT_DATA, Incident, SimilarIncident, TriageResult } from './models';
+import { ClassifyIncidentRequest, INSUFFICIENT_DATA, Incident, SEVERITIES, Severity, SimilarIncident, TriageResult } from './models';
 import { notBlank } from './validators';
 
 @Component({
@@ -21,11 +22,44 @@ import { notBlank } from './validators';
     } @else if (incident(); as inc) {
       <h1 class="title">{{ inc.title }}</h1>
       <p class="meta">
-        <span class="badge">{{ inc.service }}</span>
-        <span [class]="'badge sev-' + inc.severity">{{ inc.severity }}</span>
+        @if (inc.service) {
+          <span class="badge">{{ inc.service }}</span>
+        } @else {
+          <span class="badge unset">service not set</span>
+        }
+        @if (inc.severity) {
+          <span [class]="'badge sev-' + inc.severity">{{ inc.severity }}</span>
+        } @else {
+          <span class="badge unset">severity not set</span>
+        }
         <span [class]="'badge st-' + inc.status">{{ inc.status }}</span>
         <span class="muted">opened {{ inc.createdAt | date: 'medium' }}</span>
       </p>
+      @if (!inc.service || !inc.severity) {
+        <form class="classify-form card" [formGroup]="classifyForm" (ngSubmit)="classify()">
+          <p class="hint">
+            This incident has no {{ !inc.service && !inc.severity ? 'service or severity' : !inc.service ? 'service' : 'severity' }}
+            yet (for example because it was imported from logs). Set what you know:
+          </p>
+          <label>Service
+            <input id="classify-service" type="text" formControlName="service" placeholder="e.g. orders-api" />
+          </label>
+          <label>Severity
+            <select id="classify-severity" formControlName="severity">
+              <option value="">(not set)</option>
+              @for (s of severities; track s) {
+                <option [value]="s">{{ s }}</option>
+              }
+            </select>
+          </label>
+          @if (classifyError(); as message) {
+            <p class="error" role="alert">{{ message }}</p>
+          }
+          <button type="submit" [disabled]="!canClassify() || classifying()">
+            {{ classifying() ? 'Saving…' : 'Save' }}
+          </button>
+        </form>
+      }
       @if (inc.logText) {
         <h2>Log</h2>
         <pre class="log">{{ inc.logText }}</pre>
@@ -55,8 +89,14 @@ import { notBlank } from './validators';
                       <span class="bar"><span [style.width.%]="s.score * 100"></span></span>
                     </td>
                     <td><a [routerLink]="['/incidents', s.incidentId]">{{ s.title }}</a></td>
-                    <td>{{ s.service }}</td>
-                    <td><span [class]="'badge sev-' + s.severity">{{ s.severity }}</span></td>
+                    <td>{{ s.service ?? 'not set' }}</td>
+                    <td>
+                      @if (s.severity) {
+                        <span [class]="'badge sev-' + s.severity">{{ s.severity }}</span>
+                      } @else {
+                        <span class="muted">not set</span>
+                      }
+                    </td>
                     <td><span [class]="'badge st-' + s.status">{{ s.status }}</span></td>
                   </tr>
                 }
@@ -163,6 +203,20 @@ export class IncidentDetail {
   protected readonly triaging = signal(false);
   protected readonly triageError = signal<string | null>(null);
 
+  protected readonly severities = SEVERITIES;
+  protected readonly classifying = signal(false);
+  protected readonly classifyError = signal<string | null>(null);
+  // Limit mirrors ClassifyIncidentRequest.java; both fields are optional, but one must be given.
+  protected readonly classifyForm = inject(FormBuilder).nonNullable.group({
+    service: ['', Validators.maxLength(100)],
+    severity: ['' as Severity | ''],
+  });
+  private readonly classifyValue = toSignal(this.classifyForm.valueChanges, { initialValue: this.classifyForm.getRawValue() });
+  protected readonly canClassify = computed(() => {
+    const v = this.classifyValue();
+    return this.classifyForm.valid && (!!v.service?.trim() || !!v.severity);
+  });
+
   protected readonly resolving = signal(false);
   protected readonly resolveError = signal<string | null>(null);
   // Limits mirror ResolveIncidentRequest.java.
@@ -199,6 +253,27 @@ export class IncidentDetail {
       error: (err) => {
         this.triageError.set(describeError(err));
         this.triaging.set(false);
+      },
+    });
+  }
+
+  protected classify(): void {
+    if (!this.canClassify() || this.classifying()) return;
+    const { service, severity } = this.classifyForm.getRawValue();
+    const request: ClassifyIncidentRequest = {};
+    if (service.trim()) request.service = service.trim();
+    if (severity) request.severity = severity;
+    this.classifying.set(true);
+    this.classifyError.set(null);
+    this.api.classify(this.id(), request).subscribe({
+      next: (updated) => {
+        this.incident.set(updated);
+        this.classifyForm.reset();
+        this.classifying.set(false);
+      },
+      error: (err) => {
+        this.classifyError.set(describeError(err));
+        this.classifying.set(false);
       },
     });
   }

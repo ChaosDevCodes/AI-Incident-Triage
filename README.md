@@ -18,6 +18,7 @@ No paid APIs, no cloud, all demo data is synthetic.
 | Triage: retrieve incidents and runbook chunks, build a grounded prompt, call the LLM, return validated JSON | `POST /api/incidents/{id}/triage` |
 | Record the real root cause and fix, so future triage improves | `POST /api/incidents/{id}/resolution` |
 | Upload a runbook (`.md` / `.txt`): chunked and embedded | `POST /api/runbooks` |
+| Set service and/or severity of an incident afterwards | `PATCH /api/incidents/{id}` |
 | Import real incidents from a `.csv` or `.json` file (validate first with `dryRun=true`) | `POST /api/incidents/import` |
 | Load 30 synthetic incidents and 3 runbooks; repair the search index | `POST /api/admin/seed`, `POST /api/admin/reindex` |
 
@@ -205,8 +206,11 @@ curl -s -X POST localhost:8080/api/incidents/import -F 'file=@my-incidents.csv'
 ```
 
 **Columns / JSON keys** (case, spaces and underscores are ignored, so `log_text` and `Log Text` work; other columns are
-ignored): `service`, `severity`, `title` are required; `logText`, `stackTrace`, `rootCause`, `fix` are optional.
-`severity` is `LOW`, `MEDIUM`, `HIGH` or `CRITICAL` in any case. `rootCause` and `fix` must be given together. JSON must
+ignored): only `title` is required; `logText`, `stackTrace`, `rootCause`, `fix`, `service` and `severity` are optional.
+`severity` is `LOW`, `MEDIUM`, `HIGH` or `CRITICAL` in any case (a value that is given but misspelled is reported, not
+dropped). Raw logs often say neither which service nor how severe, so leave them out and set them afterwards on the
+incident page, or with `PATCH /api/incidents/{id}` and `{"service":"orders-api","severity":"HIGH"}` (either one alone is fine).
+They are not guessed from the log text. `rootCause` and `fix` must be given together. JSON must
 be an array of objects. Samples: `examples/incidents-example.csv` and `.json` (synthetic).
 
 **What you get back** is a report, not just "ok":

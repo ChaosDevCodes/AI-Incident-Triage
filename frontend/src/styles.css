@@ -106,3 +106,6 @@ code { background: #eceff4; padding: 0.05rem 0.35rem; border-radius: 4px; font-s
 .counts { list-style: none; padding: 0; margin: 0.5rem 0; }
 .counts li { padding: 0.15rem 0; }
 .import-note p { margin: 0.5rem 0; }
+
+.badge.unset { background: #eceff4; color: var(--muted); font-style: italic; }
+form.classify-form { display: grid; gap: 0.5rem; max-width: 28rem; margin: 0.75rem 0; }

@@ -39,6 +39,15 @@ describe('IncidentList', () => {
     expect((rows[1].querySelector('a') as HTMLAnchorElement).getAttribute('href')).toBe('/incidents/inc-9');
   });
 
+  it('shows "not set" for incidents imported without service or severity', async () => {
+    listRequests()[0].flush([incident({ service: null, severity: null })]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const row = all(fixture, 'table.incidents tbody tr')[0];
+    expect(row.textContent).toContain('not set');
+    expect(row.textContent).not.toContain('null');
+  });
+
   it('says so when there are no incidents', async () => {
     listRequests()[0].flush([]);
     await fixture.whenStable();
