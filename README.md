@@ -18,6 +18,7 @@ No paid APIs, no cloud, all demo data is synthetic.
 | Triage: retrieve incidents and runbook chunks, build a grounded prompt, call the LLM, return validated JSON | `POST /api/incidents/{id}/triage` |
 | Record the real root cause and fix, so future triage improves | `POST /api/incidents/{id}/resolution` |
 | Upload a runbook (`.md` / `.txt`): chunked and embedded | `POST /api/runbooks` |
+| Import real incidents from a `.csv` or `.json` file (validate first with `dryRun=true`) | `POST /api/incidents/import` |
 | Load 30 synthetic incidents and 3 runbooks; repair the search index | `POST /api/admin/seed`, `POST /api/admin/reindex` |
 
 ## Web UI (Angular)
@@ -156,6 +157,10 @@ curl -s -X POST localhost:8080/api/incidents/<id>/triage
 curl -s -X POST localhost:8080/api/incidents/<id>/resolution -H 'Content-Type: application/json' \
   -d '{"rootCause": "A report query held connections for minutes", "fix": "Added a statement timeout and moved the report to a replica"}'
 
+# Import real incidents from a CSV or JSON file (see "Importing your own incidents" below)
+curl -s -X POST 'localhost:8080/api/incidents/import?dryRun=true' -F 'file=@examples/incidents-example.csv'   # validate only
+curl -s -X POST localhost:8080/api/incidents/import -F 'file=@examples/incidents-example.csv'                 # import
+
 # Upload a runbook (.md or .txt)
 curl -s -X POST localhost:8080/api/runbooks -F 'file=@src/main/resources/seed/runbooks/kafka-consumer-lag.md'
 
@@ -187,6 +192,34 @@ Every error, from any layer, has the same JSON shape, including a `requestId` th
 | 503 | Ollama is unreachable (chat or embedding) |
 | 500 | anything unexpected; the message is generic and nothing internal is leaked |
 
+## Importing your own incidents
+
+Use this to load real incident history (an export from your ticket or alerting tool). Imported incidents go through
+exactly the same normalize, embed and index path as ones submitted by hand, so they are searchable and usable by triage
+straight away. Rows that carry a root cause and a fix are stored as **resolved**: that is the history triage learns from.
+
+```bash
+curl -s -X POST 'localhost:8080/api/incidents/import?dryRun=true' -F 'file=@my-incidents.csv'   # check it first
+curl -s -X POST localhost:8080/api/incidents/import -F 'file=@my-incidents.csv'
+```
+
+**Columns / JSON keys** (case, spaces and underscores are ignored, so `log_text` and `Log Text` work; other columns are
+ignored): `service`, `severity`, `title` are required; `logText`, `stackTrace`, `rootCause`, `fix` are optional.
+`severity` is `LOW`, `MEDIUM`, `HIGH` or `CRITICAL` in any case. `rootCause` and `fix` must be given together. JSON must
+be an array of objects. Samples: `examples/incidents-example.csv` and `.json` (synthetic).
+
+**What you get back** is a report, not just "ok":
+`{"dryRun":false,"totalRows":2,"imported":2,"resolved":1,"duplicates":0,"skipped":0,"notIndexed":0,"errors":[]}`.
+A bad row is skipped and listed with its row number (the header is not counted) and every problem in it; good rows still
+import. Re-importing the same file adds nothing (`duplicates`): rows match on service, title, log and stack trace.
+
+**Limits:** the same field limits as the API (`logText` and `stackTrace` 50,000 characters each, `title` 300, ...), at
+most 1000 rows, and the file must be under 1 MB. A 1000-line log is roughly 75,000 characters, so it is reported as too
+long, never silently cut: trim it to the relevant lines (the last 100 usually include the error). If Ollama is down,
+a real import returns 503 and writes nothing; `dryRun=true` still works. If Ollama fails *during* an import,
+`notIndexed` counts the incidents that were saved but not embedded: run `POST /api/admin/reindex`.
+Imported incidents get today's date as their creation time, because the API has no field for the original timestamp.
+
 ## Configuration (`application.yml`)
 
 | Property | Default | Meaning |
@@ -196,6 +229,7 @@ Every error, from any layer, has the same JSON shape, including a `requestId` th
 | `triage.similarity.top-k` / `min-score` | `5` / `0.68` | similar incidents returned and the cosine similarity floor |
 | `triage.retrieval.runbook-top-k` / `runbook-min-score` | `3` / `0.70` | runbook chunks given to the LLM |
 | `triage.chunking.max-chars` / `overlap-chars` | `800` / `100` | runbook chunk size and overlap |
+| `triage.import.max-rows` | `1000` | a file with more rows is rejected (each row costs one embedding call) |
 | `triage.limits.max-request-bytes` | `1048576` | requests above this get 413 before parsing |
 | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `OLLAMA_URL` | localhost values | environment overrides |
 | `SPRING_PROFILES_ACTIVE=json` | off | one JSON object per log line |

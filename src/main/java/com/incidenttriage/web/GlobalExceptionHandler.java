@@ -3,6 +3,7 @@ package com.incidenttriage.web;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.incidenttriage.llm.LlmUnavailableException;
 import com.incidenttriage.service.IncidentAlreadyResolvedException;
+import com.incidenttriage.importer.InvalidImportFileException;
 import com.incidenttriage.service.IncidentNotFoundException;
 import com.incidenttriage.service.InvalidRunbookException;
 import com.incidenttriage.service.LlmOutputException;
@@ -52,6 +53,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(InvalidRunbookException.class)
     ResponseEntity<ApiError> invalidRunbook(InvalidRunbookException ex) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
+    }
+
+    @ExceptionHandler(InvalidImportFileException.class)
+    ResponseEntity<ApiError> invalidImportFile(InvalidImportFileException ex) {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
     }
 

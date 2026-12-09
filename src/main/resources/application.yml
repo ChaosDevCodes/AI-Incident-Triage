@@ -54,6 +54,9 @@ triage:
     allowed-origins: http://localhost:4200   # comma-separated; the Angular dev server by default
   limits:
     max-request-bytes: 1048576   # 1 MB; larger bodies are rejected with 413 before parsing
+  import:
+    max-rows: 1000          # a file with more rows is rejected as a whole; each row costs one embedding call
+
   similarity:
     top-k: 5
     # Cosine similarity floor, calibrated on real nomic-embed-text scores with 40 incidents in 8 failure categories

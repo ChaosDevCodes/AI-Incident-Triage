@@ -1,0 +1,17 @@
+[
+  {
+    "service": "payments-api",
+    "severity": "HIGH",
+    "title": "Card authorisations timing out",
+    "logText": "2025-03-04T10:15:02Z ERROR gateway call timed out after 5000ms",
+    "stackTrace": "java.net.SocketTimeoutException: Read timed out\n\tat com.example.payments.GatewayClient.authorise(GatewayClient.java:88)",
+    "rootCause": "Gateway provider throttled us after a traffic spike",
+    "fix": "Added a request queue with backoff and raised the provider rate limit"
+  },
+  {
+    "service": "search-svc",
+    "severity": "MEDIUM",
+    "title": "Search p99 latency above 4 seconds",
+    "logText": "WARN slow query on products index took 4120ms"
+  }
+]

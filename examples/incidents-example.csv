@@ -1,0 +1,5 @@
+service,severity,title,logText,stackTrace,rootCause,fix
+payments-api,HIGH,Card authorisations timing out,"2025-03-04T10:15:02Z ERROR gateway call timed out after 5000ms
+2025-03-04T10:15:07Z WARN retrying (attempt 2 of 3)","java.net.SocketTimeoutException: Read timed out
+	at com.example.payments.GatewayClient.authorise(GatewayClient.java:88)",Gateway provider throttled us after a traffic spike,Added a request queue with backoff and raised the provider rate limit
+search-svc,MEDIUM,Search p99 latency above 4 seconds,"WARN slow query on products index took 4120ms",,,
