@@ -15,6 +15,11 @@ spring:
   flyway:
     enabled: true
 
+  data:
+    web:
+      pageable:
+        max-page-size: 100   # cap ?size= so one request cannot load the whole table
+
   ai:
     ollama:
       base-url: ${OLLAMA_URL:http://localhost:11434}
