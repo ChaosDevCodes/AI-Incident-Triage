@@ -26,12 +26,19 @@ spring:
         max-page-size: 100   # cap ?size= so one request cannot load the whole table
 
   ai:
+    retry:
+      max-attempts: 3        # Spring AI's default is 10 with long backoff: a dead Ollama would hang requests
+      backoff:
+        initial-interval: 500ms
+        multiplier: 2
+        max-interval: 4s
     ollama:
       base-url: ${OLLAMA_URL:http://localhost:11434}
       chat:
         options:
           model: llama3.2
           temperature: 0.1   # low temperature = more deterministic, less "creative" root causes
+          format: json       # Ollama JSON mode: constrains the model to emit syntactically valid JSON
       embedding:
         options:
           model: nomic-embed-text
@@ -46,6 +53,10 @@ triage:
   similarity:
     top-k: 5
     min-score: 0.65   # cosine similarity floor; tune with the retrieval evaluation (phase g)
+
+  retrieval:
+    runbook-top-k: 3
+    runbook-min-score: 0.55
 
   chunking:
     max-chars: 800      # ~200 tokens per runbook chunk
