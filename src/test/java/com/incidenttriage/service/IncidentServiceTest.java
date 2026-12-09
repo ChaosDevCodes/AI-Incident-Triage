@@ -3,6 +3,7 @@ package com.incidenttriage.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -11,12 +12,14 @@ import com.incidenttriage.domain.IncidentStatus;
 import com.incidenttriage.domain.Severity;
 import com.incidenttriage.normalize.LogNormalizer;
 import com.incidenttriage.repository.IncidentRepository;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -24,13 +27,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class IncidentServiceTest {
 
     @Mock IncidentRepository repository;
+    @Mock SimilarityService similarityService;
 
     IncidentService service;
 
     @BeforeEach
     void setUp() {
         // LogNormalizer is a pure function, so we use the real one instead of mocking it.
-        service = new IncidentService(repository, new LogNormalizer());
+        service = new IncidentService(repository, new LogNormalizer(), similarityService);
     }
 
     @Test
@@ -39,7 +43,8 @@ class IncidentServiceTest {
         var command = new SubmitIncidentCommand("orders-api", Severity.HIGH, "DB pool exhausted",
                 "2024-05-01T12:30:45Z ERROR HikariPool-1 timed out after 30000ms", null);
 
-        Incident saved = service.submit(command);
+        SubmissionResult result = service.submit(command);
+        Incident saved = result.incident();
 
         ArgumentCaptor<Incident> captor = ArgumentCaptor.forClass(Incident.class);
         verify(repository).save(captor.capture());
@@ -53,6 +58,32 @@ class IncidentServiceTest {
                 .contains("DB pool exhausted")
                 .contains("<TS> ERROR HikariPool-<NUM> timed out after <NUM>ms")
                 .doesNotContain("2024-05-01");
+    }
+
+    @Test
+    void submitFindsSimilarIncidentsBeforeIndexingSoTheNewIncidentCannotMatchItself() {
+        when(repository.save(any(Incident.class))).thenAnswer(inv -> inv.getArgument(0));
+        Incident past = new Incident("svc", Severity.LOW, "past", null, null, "past");
+        var similar = List.of(new SimilarIncident(past, 0.88));
+        when(similarityService.findSimilar(any(Incident.class))).thenReturn(similar);
+
+        SubmissionResult result = service.submit(new SubmitIncidentCommand("svc", Severity.LOW, "new", null, null));
+
+        assertThat(result.similar()).isEqualTo(similar);
+        InOrder order = inOrder(similarityService);
+        order.verify(similarityService).findSimilar(result.incident());
+        order.verify(similarityService).index(result.incident());
+    }
+
+    @Test
+    void submitStillSucceedsWithNoMatchesWhenTheEmbeddingBackendIsDown() {
+        when(repository.save(any(Incident.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(similarityService.findSimilar(any(Incident.class))).thenThrow(new IllegalStateException("ollama down"));
+
+        SubmissionResult result = service.submit(new SubmitIncidentCommand("svc", Severity.LOW, "new", null, null));
+
+        assertThat(result.incident().getId()).isNotNull();
+        assertThat(result.similar()).isEmpty();
     }
 
     @Test

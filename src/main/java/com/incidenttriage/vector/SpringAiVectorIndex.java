@@ -1,0 +1,48 @@
+package com.incidenttriage.vector;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.ai.document.Document;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.stereotype.Component;
+
+/** The only class that talks to Spring AI's {@link VectorStore} (backed by pgvector). */
+@Component
+public class SpringAiVectorIndex implements VectorIndex {
+
+    private static final String TYPE = "type";
+    private static final String REF_ID = "refId";
+
+    private final VectorStore vectorStore;
+
+    public SpringAiVectorIndex(VectorStore vectorStore) {
+        this.vectorStore = vectorStore;
+    }
+
+    @Override
+    public void upsert(VectorEntry entry) {
+        Document document = new Document(entry.id().toString(), entry.content(),
+                Map.of(TYPE, entry.type().name(), REF_ID, entry.refId().toString()));
+        vectorStore.add(List.of(document)); // PgVectorStore embeds the text, then INSERT ... ON CONFLICT UPDATE
+    }
+
+    @Override
+    public List<VectorMatch> search(String query, DocType type, int topK, double minScore) {
+        SearchRequest request = SearchRequest.builder()
+                .query(query)
+                .topK(topK)
+                .similarityThreshold(minScore)
+                .filterExpression(TYPE + " == '" + type.name() + "'")
+                .build();
+        return vectorStore.similaritySearch(request).stream()
+                .map(doc -> new VectorMatch(
+                        UUID.fromString(doc.getId()),
+                        UUID.fromString((String) doc.getMetadata().get(REF_ID)),
+                        DocType.valueOf((String) doc.getMetadata().get(TYPE)),
+                        doc.getText(),
+                        doc.getScore()))
+                .toList();
+    }
+}

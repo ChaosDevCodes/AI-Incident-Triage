@@ -1,0 +1,110 @@
+package com.incidenttriage.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.incidenttriage.domain.Incident;
+import com.incidenttriage.domain.Severity;
+import com.incidenttriage.repository.IncidentRepository;
+import com.incidenttriage.vector.DocType;
+import com.incidenttriage.vector.VectorEntry;
+import com.incidenttriage.vector.VectorIndex;
+import com.incidenttriage.vector.VectorMatch;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class SimilarityServiceTest {
+
+    static final int TOP_K = 3;
+    static final double MIN_SCORE = 0.6;
+
+    @Mock VectorIndex vectorIndex;
+    @Mock IncidentRepository repository;
+
+    SimilarityService service() {
+        return new SimilarityService(vectorIndex, repository, new SimilarityProperties(TOP_K, MIN_SCORE));
+    }
+
+    static Incident incident(String text) {
+        return new Incident("svc", Severity.HIGH, text, null, null, text);
+    }
+
+    static VectorMatch match(Incident i, double score) {
+        return new VectorMatch(i.getId(), i.getId(), DocType.INCIDENT, i.getNormalizedText(), score);
+    }
+
+    @Test
+    void findSimilarExcludesTheIncidentItselfKeepsScoreOrderAndLimitsToTopK() {
+        Incident self = incident("pool exhausted");
+        Incident a = incident("pool timeout");
+        Incident b = incident("pool starvation");
+        // We ask for TOP_K + 1 because the index will return the incident itself as best match.
+        when(vectorIndex.search(self.getNormalizedText(), DocType.INCIDENT, TOP_K + 1, MIN_SCORE))
+                .thenReturn(List.of(match(self, 1.0), match(a, 0.91), match(b, 0.72)));
+        when(repository.findAllById(any())).thenReturn(List.of(b, a)); // DB order is arbitrary
+
+        List<SimilarIncident> result = service().findSimilar(self);
+
+        assertThat(result).extracting(s -> s.incident().getId()).containsExactly(a.getId(), b.getId());
+        assertThat(result).extracting(SimilarIncident::score).containsExactly(0.91, 0.72);
+    }
+
+    @Test
+    void findSimilarDropsMatchesWhoseIncidentNoLongerExistsInDatabase() {
+        Incident self = incident("x");
+        Incident kept = incident("y");
+        Incident deleted = incident("z");
+        when(vectorIndex.search(any(), any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyDouble()))
+                .thenReturn(List.of(match(kept, 0.9), match(deleted, 0.8)));
+        when(repository.findAllById(any())).thenReturn(List.of(kept));
+
+        assertThat(service().findSimilar(self)).extracting(s -> s.incident().getId()).containsExactly(kept.getId());
+    }
+
+    @Test
+    void findSimilarSkipsDatabaseWhenNothingMatches() {
+        when(vectorIndex.search(any(), any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyDouble())).thenReturn(List.of());
+
+        assertThat(service().findSimilar(incident("lonely"))).isEmpty();
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void findSimilarToLooksUpTheIncidentThenSearches() {
+        Incident self = incident("pool exhausted");
+        when(repository.findById(self.getId())).thenReturn(Optional.of(self));
+        when(vectorIndex.search(any(), any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyDouble())).thenReturn(List.of());
+
+        assertThat(service().findSimilarTo(self.getId())).isEmpty();
+    }
+
+    @Test
+    void findSimilarToThrowsNotFoundForUnknownIncident() {
+        UUID id = UUID.randomUUID();
+        when(repository.findById(id)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service().findSimilarTo(id)).isInstanceOf(IncidentNotFoundException.class);
+    }
+
+    @Test
+    void indexUpsertsTheNormalizedTextUnderTheIncidentId() {
+        Incident i = incident("pool exhausted");
+
+        service().index(i);
+
+        verify(vectorIndex).upsert(new VectorEntry(i.getId(), DocType.INCIDENT, i.getId(), "pool exhausted"));
+    }
+}

@@ -34,7 +34,7 @@ public class IncidentController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public IncidentResponse create(@Valid @RequestBody CreateIncidentRequest request) {
-        return IncidentResponse.from(incidentService.submit(request.toCommand()));
+        return IncidentResponse.from(incidentService.submit(request.toCommand()).incident());
     }
 
     @GetMapping

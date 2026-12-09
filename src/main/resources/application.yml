@@ -37,6 +37,11 @@ spring:
         distance-type: COSINE_DISTANCE
         index-type: HNSW
 
+triage:
+  similarity:
+    top-k: 5
+    min-score: 0.65   # cosine similarity floor; tune with the retrieval evaluation (phase g)
+
 management:
   endpoints:
     web:

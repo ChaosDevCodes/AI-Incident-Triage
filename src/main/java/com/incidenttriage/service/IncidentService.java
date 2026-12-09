@@ -8,6 +8,8 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -16,23 +18,47 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class IncidentService {
 
+    private static final Logger log = LoggerFactory.getLogger(IncidentService.class);
+
     private final IncidentRepository repository;
     private final LogNormalizer normalizer;
+    private final SimilarityService similarityService;
 
-    public IncidentService(IncidentRepository repository, LogNormalizer normalizer) {
+    public IncidentService(IncidentRepository repository, LogNormalizer normalizer,
+                           SimilarityService similarityService) {
         this.repository = repository;
         this.normalizer = normalizer;
+        this.similarityService = similarityService;
     }
 
-    @Transactional
-    public Incident submit(SubmitIncidentCommand command) {
+    /**
+     * Saves the incident, then looks for similar past incidents, then indexes it.
+     * Deliberately NOT one big transaction: embedding is a slow network call and must not hold a DB connection.
+     * Recording an incident must work even if the AI side is down, so embedding failures are logged
+     * and the incident is returned with no matches (a reindex job would repair the gap; see interview notes).
+     */
+    public SubmissionResult submit(SubmitIncidentCommand command) {
         // Title + logs + stack trace together describe the incident; this is what we will embed later.
         String combined = Stream.of(command.title(), command.logText(), command.stackTrace())
                 .filter(Objects::nonNull)
                 .collect(Collectors.joining("\n"));
         Incident incident = new Incident(command.service(), command.severity(), command.title(),
                 command.logText(), command.stackTrace(), normalizer.normalize(combined));
-        return repository.save(incident);
+        Incident saved = repository.save(incident);
+
+        // Search BEFORE indexing so the new incident can never be returned as similar to itself.
+        List<SimilarIncident> similar = List.of();
+        try {
+            similar = similarityService.findSimilar(saved);
+        } catch (RuntimeException e) {
+            log.warn("Similarity search failed for incident {}: {}", saved.getId(), e.toString());
+        }
+        try {
+            similarityService.index(saved);
+        } catch (RuntimeException e) {
+            log.warn("Indexing failed for incident {}; it will not be searchable: {}", saved.getId(), e.toString());
+        }
+        return new SubmissionResult(saved, similar);
     }
 
     @Transactional(readOnly = true)
