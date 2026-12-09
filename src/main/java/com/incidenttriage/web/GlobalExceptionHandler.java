@@ -1,7 +1,10 @@
 package com.incidenttriage.web;
 
+import com.incidenttriage.llm.LlmUnavailableException;
+import com.incidenttriage.service.IncidentAlreadyResolvedException;
 import com.incidenttriage.service.IncidentNotFoundException;
 import com.incidenttriage.service.InvalidRunbookException;
+import com.incidenttriage.service.LlmOutputException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -18,6 +21,22 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IncidentNotFoundException.class)
     ResponseEntity<ErrorResponse> notFound(IncidentNotFoundException ex) {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), null);
+    }
+
+    @ExceptionHandler(IncidentAlreadyResolvedException.class)
+    ResponseEntity<ErrorResponse> alreadyResolved(IncidentAlreadyResolvedException ex) {
+        return build(HttpStatus.CONFLICT, ex.getMessage(), null);
+    }
+
+    /** The model answered but never produced valid output: we are a gateway to a misbehaving upstream. */
+    @ExceptionHandler(LlmOutputException.class)
+    ResponseEntity<ErrorResponse> badLlmOutput(LlmOutputException ex) {
+        return build(HttpStatus.BAD_GATEWAY, ex.getMessage(), null);
+    }
+
+    @ExceptionHandler(LlmUnavailableException.class)
+    ResponseEntity<ErrorResponse> llmUnavailable(LlmUnavailableException ex) {
+        return build(HttpStatus.SERVICE_UNAVAILABLE, "The language model is unavailable; try again shortly", null);
     }
 
     @ExceptionHandler(InvalidRunbookException.class)

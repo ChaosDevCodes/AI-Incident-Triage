@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.incidenttriage.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.ollama.OllamaChatModel;
+import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -17,6 +19,7 @@ class ApplicationStartupIT {
 
     @Autowired MockMvc mockMvc;
     @Autowired JdbcTemplate jdbc;
+    @Autowired OllamaChatModel ollamaChatModel; // the real auto-configured model bean (the stub is only @Primary)
 
     @Test
     void healthEndpointReportsUp() throws Exception {
@@ -38,5 +41,14 @@ class ApplicationStartupIT {
                 "SELECT count(*) FROM information_schema.tables "
                         + "WHERE table_name IN ('incidents', 'runbooks', 'vector_store')", Integer.class);
         assertThat(count).isEqualTo(3);
+    }
+
+    @Test
+    void ollamaChatIsConfiguredForJsonMode() {
+        // Regression test for application.yml: if the property key were wrong, Ollama would not be in JSON mode.
+        OllamaChatOptions options = (OllamaChatOptions) ollamaChatModel.getDefaultOptions();
+
+        assertThat(options.getFormat()).isEqualTo("json");
+        assertThat(options.getModel()).isEqualTo("llama3.2");
     }
 }

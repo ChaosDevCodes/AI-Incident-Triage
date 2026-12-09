@@ -3,7 +3,9 @@ package com.incidenttriage.web;
 import com.incidenttriage.domain.IncidentStatus;
 import com.incidenttriage.domain.Severity;
 import com.incidenttriage.service.IncidentFilter;
+import com.incidenttriage.llm.TriageResult;
 import com.incidenttriage.service.IncidentService;
+import com.incidenttriage.service.TriageService;
 import com.incidenttriage.service.SimilarityService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -28,10 +30,13 @@ public class IncidentController {
 
     private final IncidentService incidentService;
     private final SimilarityService similarityService;
+    private final TriageService triageService;
 
-    public IncidentController(IncidentService incidentService, SimilarityService similarityService) {
+    public IncidentController(IncidentService incidentService, SimilarityService similarityService,
+                              TriageService triageService) {
         this.incidentService = incidentService;
         this.similarityService = similarityService;
+        this.triageService = triageService;
     }
 
     @PostMapping
@@ -60,5 +65,17 @@ public class IncidentController {
     @GetMapping("/{id}/similar")
     public List<SimilarIncidentResponse> similar(@PathVariable UUID id) {
         return similarityService.findSimilarTo(id).stream().map(SimilarIncidentResponse::from).toList();
+    }
+
+    /** Retrieval-augmented triage: similar incidents + runbooks + LLM, returning validated structured JSON. */
+    @PostMapping("/{id}/triage")
+    public TriageResult triage(@PathVariable UUID id) {
+        return triageService.triage(id);
+    }
+
+    /** Records the real root cause and fix so future triage of similar incidents can cite them. */
+    @PostMapping("/{id}/resolution")
+    public IncidentResponse resolve(@PathVariable UUID id, @Valid @RequestBody ResolveIncidentRequest request) {
+        return IncidentResponse.from(incidentService.resolve(id, request.rootCause(), request.fix()));
     }
 }

@@ -104,4 +104,37 @@ class IncidentServiceTest {
                 .isInstanceOf(IncidentNotFoundException.class)
                 .hasMessageContaining(id.toString());
     }
+
+    @Test
+    void resolveRecordsRootCauseAndFixAndSaves() {
+        Incident incident = new Incident("svc", Severity.LOW, "t", null, null, "t");
+        when(repository.findById(incident.getId())).thenReturn(Optional.of(incident));
+        when(repository.save(incident)).thenReturn(incident);
+
+        Incident resolved = service.resolve(incident.getId(), "slow query", "added index");
+
+        assertThat(resolved.getStatus()).isEqualTo(IncidentStatus.RESOLVED);
+        assertThat(resolved.getRootCause()).isEqualTo("slow query");
+        assertThat(resolved.getResolutionFix()).isEqualTo("added index");
+        verify(repository).save(incident);
+    }
+
+    @Test
+    void resolveRejectsAnIncidentThatIsAlreadyResolved() {
+        Incident incident = new Incident("svc", Severity.LOW, "t", null, null, "t");
+        incident.resolve("first", "first fix");
+        when(repository.findById(incident.getId())).thenReturn(Optional.of(incident));
+
+        assertThatThrownBy(() -> service.resolve(incident.getId(), "second", "second fix"))
+                .isInstanceOf(IncidentAlreadyResolvedException.class);
+        assertThat(incident.getRootCause()).isEqualTo("first");
+    }
+
+    @Test
+    void resolveThrowsNotFoundForUnknownId() {
+        UUID id = UUID.randomUUID();
+        when(repository.findById(id)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.resolve(id, "a", "b")).isInstanceOf(IncidentNotFoundException.class);
+    }
 }

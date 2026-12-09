@@ -2,6 +2,7 @@ package com.incidenttriage.service;
 
 import com.incidenttriage.domain.SimilarIncident;
 import com.incidenttriage.domain.Incident;
+import com.incidenttriage.domain.IncidentStatus;
 import com.incidenttriage.normalize.LogNormalizer;
 import com.incidenttriage.repository.IncidentRepository;
 import java.util.List;
@@ -60,6 +61,21 @@ public class IncidentService {
             log.warn("Indexing failed for incident {}; it will not be searchable: {}", saved.getId(), e.toString());
         }
         return new SubmissionResult(saved, similar);
+    }
+
+    /**
+     * Records the actual root cause and fix. We do NOT re-embed: the vector stays "what the symptoms looked like",
+     * which is what future incidents are compared against. The resolution is joined in from the database when a
+     * match is used as triage context, so it helps future triage immediately and cheaply.
+     */
+    @Transactional
+    public Incident resolve(UUID id, String rootCause, String fix) {
+        Incident incident = get(id);
+        if (incident.getStatus() == IncidentStatus.RESOLVED) {
+            throw new IncidentAlreadyResolvedException(id);
+        }
+        incident.resolve(rootCause, fix);
+        return repository.save(incident);
     }
 
     @Transactional(readOnly = true)
