@@ -1,0 +1,73 @@
+package com.incidenttriage.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * An incident as reported by an engineer. {@code logText} and {@code stackTrace} are kept raw for humans;
+ * {@code normalizedText} is the noise-stripped version that gets embedded for similarity search.
+ */
+@Entity
+@Table(name = "incidents")
+public class Incident {
+
+    @Id
+    private UUID id;
+
+    @Column(nullable = false)
+    private String service;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private Severity severity;
+
+    @Column(nullable = false)
+    private String title;
+
+    private String logText;
+
+    private String stackTrace;
+
+    @Column(nullable = false)
+    private String normalizedText;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private IncidentStatus status;
+
+    @Column(nullable = false)
+    private Instant createdAt;
+
+    protected Incident() {
+        // required by JPA
+    }
+
+    public Incident(String service, Severity severity, String title,
+                    String logText, String stackTrace, String normalizedText) {
+        this.id = UUID.randomUUID();
+        this.service = service;
+        this.severity = severity;
+        this.title = title;
+        this.logText = logText;
+        this.stackTrace = stackTrace;
+        this.normalizedText = normalizedText;
+        this.status = IncidentStatus.OPEN;
+        this.createdAt = Instant.now();
+    }
+
+    public UUID getId() { return id; }
+    public String getService() { return service; }
+    public Severity getSeverity() { return severity; }
+    public String getTitle() { return title; }
+    public String getLogText() { return logText; }
+    public String getStackTrace() { return stackTrace; }
+    public String getNormalizedText() { return normalizedText; }
+    public IncidentStatus getStatus() { return status; }
+    public Instant getCreatedAt() { return createdAt; }
+}

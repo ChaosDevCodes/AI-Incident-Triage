@@ -1,0 +1,75 @@
+package com.incidenttriage.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.incidenttriage.domain.Incident;
+import com.incidenttriage.domain.IncidentStatus;
+import com.incidenttriage.domain.Severity;
+import com.incidenttriage.normalize.LogNormalizer;
+import com.incidenttriage.repository.IncidentRepository;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class IncidentServiceTest {
+
+    @Mock IncidentRepository repository;
+
+    IncidentService service;
+
+    @BeforeEach
+    void setUp() {
+        // LogNormalizer is a pure function, so we use the real one instead of mocking it.
+        service = new IncidentService(repository, new LogNormalizer());
+    }
+
+    @Test
+    void submitStoresNormalizedTextAndOpensTheIncident() {
+        when(repository.save(any(Incident.class))).thenAnswer(inv -> inv.getArgument(0));
+        var command = new SubmitIncidentCommand("orders-api", Severity.HIGH, "DB pool exhausted",
+                "2024-05-01T12:30:45Z ERROR HikariPool-1 timed out after 30000ms", null);
+
+        Incident saved = service.submit(command);
+
+        ArgumentCaptor<Incident> captor = ArgumentCaptor.forClass(Incident.class);
+        verify(repository).save(captor.capture());
+        Incident persisted = captor.getValue();
+        assertThat(saved).isSameAs(persisted);
+        assertThat(persisted.getId()).isNotNull();
+        assertThat(persisted.getStatus()).isEqualTo(IncidentStatus.OPEN);
+        assertThat(persisted.getCreatedAt()).isNotNull();
+        assertThat(persisted.getLogText()).contains("2024-05-01T12:30:45Z"); // raw text is kept as-is
+        assertThat(persisted.getNormalizedText())
+                .contains("DB pool exhausted")
+                .contains("<TS> ERROR HikariPool-<NUM> timed out after <NUM>ms")
+                .doesNotContain("2024-05-01");
+    }
+
+    @Test
+    void getReturnsIncidentWhenFound() {
+        Incident incident = new Incident("svc", Severity.LOW, "t", null, null, "t");
+        when(repository.findById(incident.getId())).thenReturn(Optional.of(incident));
+
+        assertThat(service.get(incident.getId())).isSameAs(incident);
+    }
+
+    @Test
+    void getThrowsNotFoundForUnknownId() {
+        UUID id = UUID.randomUUID();
+        when(repository.findById(id)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.get(id))
+                .isInstanceOf(IncidentNotFoundException.class)
+                .hasMessageContaining(id.toString());
+    }
+}
