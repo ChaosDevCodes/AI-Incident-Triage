@@ -50,6 +50,8 @@ spring:
         index-type: HNSW
 
 triage:
+  cors:
+    allowed-origins: http://localhost:4200   # comma-separated; the Angular dev server by default
   limits:
     max-request-bytes: 1048576   # 1 MB; larger bodies are rejected with 413 before parsing
   similarity:
