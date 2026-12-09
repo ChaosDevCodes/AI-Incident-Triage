@@ -3,14 +3,18 @@ package com.incidenttriage.web;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.incidenttriage.support.IntegrationTest;
+import com.jayway.jsonpath.JsonPath;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.Test;
@@ -167,5 +171,98 @@ class IncidentImportIT {
     void theIdOfAnIncidentIsStillResolvedAsBefore() throws Exception {
         // The new /api/incidents/import path must not shadow /api/incidents/{id}.
         mockMvc.perform(get("/api/incidents/" + UUID.randomUUID())).andExpect(status().isNotFound());
+    }
+
+    // ---- logs only: service and severity are set after the import ----
+
+    private String idOfIncidentTitled(String title) throws Exception {
+        String body = mockMvc.perform(get("/api/incidents").param("size", "100")).andReturn().getResponse().getContentAsString();
+        List<String> ids = JsonPath.read(body, "$[?(@.title == '" + title + "')].id");
+        return ids.get(0);
+    }
+
+    private ResultActions classify(String id, String json) throws Exception {
+        return mockMvc.perform(patch("/api/incidents/" + id).contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    @Test
+    void importsLogsWithoutServiceOrSeverityThenTheyAreSetAfterwards() throws Exception {
+        String word = unique();
+        String title = "Orders fail " + word;
+
+        upload("logs.csv", "title,logText\n" + title + ",\"ERROR pool exhausted " + word + "\"\n", false)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.imported").value(1))
+                .andExpect(jsonPath("$.errors", hasSize(0)));
+
+        String id = idOfIncidentTitled(title);
+        mockMvc.perform(get("/api/incidents/" + id))
+                .andExpect(jsonPath("$.service").value(nullValue()))
+                .andExpect(jsonPath("$.severity").value(nullValue()));
+
+        String service = "svc-" + unique();
+        classify(id, "{\"service\":\"" + service + "\",\"severity\":\"HIGH\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.service").value(service))
+                .andExpect(jsonPath("$.severity").value("HIGH"));
+
+        mockMvc.perform(get("/api/incidents").param("service", service).param("severity", "HIGH"))
+                .andExpect(jsonPath("$", hasSize(1)));
+    }
+
+    @Test
+    void anUnclassifiedIncidentStillGetsSimilarResultsAndTriageContext() throws Exception {
+        String word = unique();
+        String title = "Cache stampede " + word;
+        upload("logs.csv", "title,logText\n" + title + ",cache stampede " + word + " backend overloaded\n", false)
+                .andExpect(jsonPath("$.imported").value(1));
+
+        mockMvc.perform(get("/api/incidents/" + idOfIncidentTitled(title) + "/similar")).andExpect(status().isOk());
+    }
+
+    @Test
+    void reImportingALogsOnlyFileAddsNothingEvenThoughServiceIsNull() throws Exception {
+        String word = unique();
+        String file = "title,logText\nBroken thing " + word + ",log " + word + "\n";
+
+        upload("logs.csv", file, false).andExpect(jsonPath("$.imported").value(1));
+        upload("logs.csv", file, false)
+                .andExpect(jsonPath("$.imported").value(0))
+                .andExpect(jsonPath("$.duplicates").value(1));
+    }
+
+    @Test
+    void canSetJustTheSeverityOrJustTheServiceAndTheOtherStaysAsItWas() throws Exception {
+        String word = unique();
+        String title = "Partial update " + word;
+        upload("logs.csv", "title,logText\n" + title + ",log " + word + "\n", false);
+        String id = idOfIncidentTitled(title);
+
+        classify(id, "{\"severity\":\"LOW\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.severity").value("LOW"))
+                .andExpect(jsonPath("$.service").value(nullValue()));
+        classify(id, "{\"service\":\"billing\"}")
+                .andExpect(jsonPath("$.service").value("billing"))
+                .andExpect(jsonPath("$.severity").value("LOW"));
+    }
+
+    @Test
+    void classifyRejectsAnEmptyBodyAnUnknownSeverityAndABlankServiceWithTheStandardError() throws Exception {
+        String word = unique();
+        String title = "Validation " + word;
+        upload("logs.csv", "title\n" + title + "\n", false);
+        String id = idOfIncidentTitled(title);
+
+        classify(id, "{}").andExpect(status().isBadRequest()).andExpect(jsonPath("$.requestId").exists());
+        classify(id, "{\"severity\":\"urgent\"}").andExpect(status().isBadRequest());
+        classify(id, "{\"service\":\"   \"}").andExpect(status().isBadRequest());
+        classify(id, "{\"service\":\"" + "s".repeat(101) + "\"}").andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/incidents/" + id)).andExpect(jsonPath("$.service").value(nullValue()));
+    }
+
+    @Test
+    void classifyOfAnUnknownIncidentIs404() throws Exception {
+        classify(UUID.randomUUID().toString(), "{\"service\":\"a\"}").andExpect(status().isNotFound());
     }
 }

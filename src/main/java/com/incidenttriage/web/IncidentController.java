@@ -15,6 +15,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -71,6 +72,12 @@ public class IncidentController {
     @PostMapping("/{id}/triage")
     public TriageResult triage(@PathVariable UUID id) {
         return triageService.triage(id);
+    }
+
+    /** Sets service and/or severity afterwards, e.g. for incidents imported from raw logs that had neither. */
+    @PatchMapping("/{id}")
+    public IncidentResponse classify(@PathVariable UUID id, @Valid @RequestBody ClassifyIncidentRequest request) {
+        return IncidentResponse.from(incidentService.classify(id, request.service(), request.severity()));
     }
 
     /** Records the real root cause and fix so future triage of similar incidents can cite them. */
