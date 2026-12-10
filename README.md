@@ -293,7 +293,6 @@ frontend/                           Angular UI (src/app: one file per screen + a
 src/main/resources/
   prompts/    triage-system.txt, triage-user.txt, triage-retry.txt   (prompt wording lives in files)
   db/migration/  Flyway SQL        seed/  incidents.json + runbooks (synthetic)
-docs/INTERVIEW_NOTES.md             design decisions, alternatives, interview Q&A
 ```
 
 ## Honest status

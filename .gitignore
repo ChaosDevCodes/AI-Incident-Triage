@@ -4,3 +4,9 @@ target/
 .DS_Store
 .env
 *.log
+
+# Local manual-test data
+examples/ui-test-logs.csv
+
+# Personal notes
+docs/INTERVIEW_NOTES.md
