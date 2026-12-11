@@ -19,4 +19,6 @@ public interface IncidentRepository extends JpaRepository<Incident, UUID>, JpaSp
     List<Incident> findByCreatedAtAfterOrderByCreatedAtDesc(Instant after, org.springframework.data.domain.Pageable page);
 
     List<Incident> findByCreatedAtAfter(Instant after);
+
+    boolean existsBySourceRef(String sourceRef);
 }

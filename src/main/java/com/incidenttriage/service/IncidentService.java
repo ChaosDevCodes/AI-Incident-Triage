@@ -83,6 +83,7 @@ public class IncidentService {
                 .collect(Collectors.joining("\n"));
         Incident incident = new Incident(command.service(), command.severity(), title,
                 logText, stackTrace, normalizer.normalize(combined));
+        incident.setSourceRef(command.sourceRef());
         return repository.save(incident);
     }
 
@@ -127,10 +128,17 @@ public class IncidentService {
         if (incident.getStatus() == IncidentStatus.RESOLVED) {
             throw new IncidentAlreadyResolvedException(id);
         }
-        incident.resolve(rootCause, fix);
+        // The resolution is later shown to the model and to hosted providers, so it is masked like the logs are.
+        incident.resolve(redactor.redact(rootCause), redactor.redact(fix));
         Incident saved = repository.save(incident);
         triageRunService.compareWithResolution(saved); // feeds the accuracy statistics
         return saved;
+    }
+
+    /** True if an incident with this idempotency key already exists. */
+    @Transactional(readOnly = true)
+    public boolean existsBySourceRef(String sourceRef) {
+        return sourceRef != null && repository.existsBySourceRef(sourceRef);
     }
 
     @Transactional(readOnly = true)

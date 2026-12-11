@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -78,8 +79,18 @@ public class WebhookController {
                 skipped++;
                 continue;
             }
-            // store(): save and index, without a similarity search per alert (an alert storm would double the embeddings)
-            ids.add(incidentService.store(AlertMapper.toCommand(alert)).incident().getId());
+            SubmitIncidentCommand command = AlertMapper.toCommand(alert);
+            // Alertmanager redelivers on retries: while the incident is open, its fingerprint makes a repeat a no-op.
+            if (incidentService.existsBySourceRef(command.sourceRef())) {
+                skipped++;
+                continue;
+            }
+            try {
+                // store(): save and index, without a similarity search per alert (a storm would double the embeddings)
+                ids.add(incidentService.store(command).incident().getId());
+            } catch (DataIntegrityViolationException duplicate) {
+                skipped++; // a concurrent delivery of the same alert won the race
+            }
         }
         return new WebhookResult(ids.size(), skipped, ids);
     }

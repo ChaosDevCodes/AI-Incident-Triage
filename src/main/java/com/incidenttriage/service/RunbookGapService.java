@@ -56,17 +56,15 @@ public class RunbookGapService {
     /** Incidents whose most recent triage answered "insufficient data", newest first. */
     @Transactional(readOnly = true)
     public RunbookGap gaps() {
+        // One query for the runs, one for the incidents: nothing per incident, whatever the history size.
         Map<UUID, TriageRun> latestPerIncident = new LinkedHashMap<>();
-        for (TriageRun run : runRepository.findByInsufficientDataTrueOrderByCreatedAtDesc()) {
+        for (TriageRun run : runRepository.findLatestRunsWithoutContext()) {
             latestPerIncident.putIfAbsent(run.getIncidentId(), run);
         }
         Map<UUID, Incident> incidents = incidentRepository.findAllById(latestPerIncident.keySet()).stream()
                 .collect(Collectors.toMap(Incident::getId, i -> i));
         List<RunbookGap.Entry> entries = latestPerIncident.values().stream()
                 .filter(r -> incidents.containsKey(r.getIncidentId()))
-                // a later successful triage means the gap has been closed
-                .filter(r -> runRepository.findFirstByIncidentIdOrderByCreatedAtDesc(r.getIncidentId())
-                        .map(TriageRun::isInsufficientData).orElse(true))
                 .map(r -> {
                     Incident i = incidents.get(r.getIncidentId());
                     return new RunbookGap.Entry(i.getId(), i.getTitle(), i.getService(), i.getStatus().name(),
@@ -116,8 +114,10 @@ public class RunbookGapService {
     }
 
     private static String userPrompt(Incident current, List<Incident> sources) {
-        StringBuilder sb = new StringBuilder("Write a runbook for this kind of incident: ")
-                .append(clip(current.getTitle())).append("\n\nRESOLVED INCIDENTS\n");
+        // The current title is user-controlled text too, so it sits inside the untrusted markers like the rest.
+        StringBuilder sb = new StringBuilder("Write a runbook for the kind of incident described in the first block.\n")
+                .append("\nCURRENT INCIDENT\n<<<CURRENT>>>\nTitle: ").append(clip(current.getTitle()))
+                .append("\n<<<END>>>\n\nRESOLVED INCIDENTS\n");
         for (Incident i : sources) {
             sb.append("<<<INCIDENT ").append(i.getId()).append(">>>\n")
                     .append("Title: ").append(clip(i.getTitle())).append('\n')

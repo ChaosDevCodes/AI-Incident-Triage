@@ -109,4 +109,27 @@ class WebhookControllerTest {
                         .header("X-Slack-Request-Timestamp", ts).header("X-Slack-Signature", sig).content(body))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.text").value("Looking into it"));
     }
+
+    @Test
+    void aRedeliveredAlertWithTheSameFingerprintDoesNotCreateAnotherIncident() throws Exception {
+        when(incidentService.existsBySourceRef("alertmanager:1")).thenReturn(true);
+
+        mvc("t0ken", "").perform(post("/api/webhooks/alertmanager").header("X-Webhook-Token", "t0ken")
+                        .contentType(MediaType.APPLICATION_JSON).content(ALERTS))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.created").value(1))   // only alert C (no fingerprint) is new
+                .andExpect(jsonPath("$.skipped").value(2));  // resolved B + duplicate A
+    }
+
+    @Test
+    void aConcurrentDuplicateRejectedByTheDatabaseIsSkippedNotAnError() throws Exception {
+        when(incidentService.store(org.mockito.ArgumentMatchers.argThat(c -> "alertmanager:1".equals(c.sourceRef()))))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate key"));
+
+        mvc("t0ken", "").perform(post("/api/webhooks/alertmanager").header("X-Webhook-Token", "t0ken")
+                        .contentType(MediaType.APPLICATION_JSON).content(ALERTS))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.created").value(1))
+                .andExpect(jsonPath("$.skipped").value(2));
+    }
 }

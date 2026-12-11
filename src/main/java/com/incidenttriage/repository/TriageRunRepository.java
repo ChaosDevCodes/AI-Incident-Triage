@@ -10,5 +10,11 @@ public interface TriageRunRepository extends JpaRepository<TriageRun, UUID> {
 
     Optional<TriageRun> findFirstByIncidentIdOrderByCreatedAtDesc(UUID incidentId);
 
-    List<TriageRun> findByInsufficientDataTrueOrderByCreatedAtDesc();
+    /** For each incident whose MOST RECENT triage had no context: that run. One query, newest first. */
+    @org.springframework.data.jpa.repository.Query("""
+            select r from TriageRun r
+            where r.insufficientData = true
+              and r.createdAt = (select max(r2.createdAt) from TriageRun r2 where r2.incidentId = r.incidentId)
+            order by r.createdAt desc""")
+    List<TriageRun> findLatestRunsWithoutContext();
 }

@@ -61,4 +61,14 @@ class IncidentTest {
 
         assertThatThrownBy(() -> i.resolve("c", "d")).isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    void resolvingReleasesTheIdempotencyKeySoALaterFiringCanOpenANewIncident() {
+        Incident incident = new Incident("s", Severity.LOW, "t", "l", null, "n");
+        incident.setSourceRef("alertmanager:abc");
+
+        incident.resolve("cause", "fix");
+
+        org.assertj.core.api.Assertions.assertThat(incident.getSourceRef()).isNull();
+    }
 }

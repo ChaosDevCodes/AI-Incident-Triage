@@ -41,7 +41,12 @@ final class AlertMapper {
                 clip(service(labels).orElse(null), IncidentLimits.SERVICE_MAX),
                 severity(labels.get("severity")).orElse(null),
                 clip(title, IncidentLimits.TITLE_MAX),
-                clip(log.toString(), IncidentLimits.LOG_TEXT_MAX), null);
+                clip(log.toString(), IncidentLimits.LOG_TEXT_MAX), null, sourceRef(alert.fingerprint()));
+    }
+
+    /** The Alertmanager fingerprint, namespaced so keys from different tools can never collide. */
+    static String sourceRef(String fingerprint) {
+        return fingerprint == null || fingerprint.isBlank() ? null : clip("alertmanager:" + fingerprint.trim(), 200);
     }
 
     static Optional<String> service(Map<String, String> labels) {

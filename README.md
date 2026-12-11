@@ -298,7 +298,7 @@ export TRIAGE_WEBHOOK_TOKEN=change-me
 
 # Prometheus Alertmanager: add a webhook receiver pointing at this URL, with the header below.
 #   url: http://<host>:8080/api/webhooks/alertmanager     http_config: { authorization / custom header X-Webhook-Token }
-# Only firing alerts create incidents (service from the service/app/job/namespace label, severity from the severity label).
+# Only firing alerts create incidents, and an alert's fingerprint keeps a redelivery from creating a second one while the first is still open (service from the service/app/job/namespace label, severity from the severity label).
 
 # Anything else (PagerDuty rules, Sentry, Grafana, scripts): one JSON incident
 curl -s -X POST localhost:8080/api/webhooks/generic -H 'X-Webhook-Token: change-me' -H 'Content-Type: application/json' \
@@ -376,8 +376,11 @@ runs two ways and fuses them with reciprocal rank fusion: pgvector cosine simila
 over the same rows (`content_tsv`, migration V4). Reported scores stay cosine similarities. An incident up to
 `triage.hybrid.rescue-margin` below `min-score` is still returned if it also matches on keywords; runbooks are
 reordered but never rescued, because their threshold is tuned for precision. Set `triage.hybrid.enabled=false` for
-pure vector search. The effect on recall@3 and MRR has not been measured yet: run `RetrievalEvaluationOllamaIT` with
-hybrid on and off and record the numbers.
+pure vector search. Limit: keyword matching only reorders and rescues incidents that are already among the vector
+candidates (the `candidate-pool` best by cosine, down to `rescue-margin` below the threshold). An incident that matches
+a keyword exactly but is far from the query in embedding space is not found, because it has no cosine score to report.
+The effect on recall@3 and MRR has not been measured yet: run `HybridBenchmarkOllamaIT` (see "Benchmarks") and record
+the numbers.
 
 ## Privacy: secrets are masked before storage
 

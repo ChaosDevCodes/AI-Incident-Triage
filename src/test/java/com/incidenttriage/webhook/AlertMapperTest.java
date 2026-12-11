@@ -55,4 +55,11 @@ class AlertMapperTest {
 
         assertThat(AlertMapper.toCommand(alert).title()).hasSize(300);
     }
+
+    @Test
+    void theFingerprintBecomesANamespacedIdempotencyKey() {
+        assertThat(AlertMapper.toCommand(new AlertMapper.Alert("firing", Map.of(), Map.of(), " abc ")).sourceRef())
+                .isEqualTo("alertmanager:abc");
+        assertThat(AlertMapper.toCommand(new AlertMapper.Alert("firing", Map.of(), Map.of(), " ")).sourceRef()).isNull();
+    }
 }
