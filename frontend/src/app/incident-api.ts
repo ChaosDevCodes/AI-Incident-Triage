@@ -12,7 +12,9 @@ import {
   IncidentFilters,
   ResolveIncidentRequest,
   SimilarIncident,
+  TriageFeedbackRequest,
   TriageResult,
+  TriageStats,
 } from './models';
 
 /** The only place that knows the URLs of the backend. Components call these methods and never build URLs. */
@@ -44,6 +46,15 @@ export class IncidentApi {
 
   triage(id: string): Observable<TriageResult> {
     return this.http.post<TriageResult>(`${this.base}/incidents/${id}/triage`, null);
+  }
+
+  /** Rates the latest triage answer of the incident. */
+  triageFeedback(id: string, request: TriageFeedbackRequest): Observable<void> {
+    return this.http.post<void>(`${this.base}/incidents/${id}/triage/feedback`, request);
+  }
+
+  triageStats(): Observable<TriageStats> {
+    return this.http.get<TriageStats>(`${this.base}/stats/triage`);
   }
 
   /** What could be read from the incident's logs (service, severity) with the evidence. Saves nothing. */

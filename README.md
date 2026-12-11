@@ -19,6 +19,8 @@ required. The included demo incidents and runbooks are synthetic. By default the
 | Triage: retrieve incidents and runbook chunks, build a grounded prompt, call the LLM, return validated JSON | `POST /api/incidents/{id}/triage` |
 | Record the real root cause and fix, so future triage improves | `POST /api/incidents/{id}/resolution` |
 | Upload a runbook (`.md` / `.txt`): chunked and embedded | `POST /api/runbooks` |
+| Rate the latest triage answer (`CORRECT`, `PARTIAL`, `INCORRECT`) | `POST /api/incidents/{id}/triage/feedback` |
+| Triage accuracy: verdicts, "insufficient data" rate, overlap with real root causes, per service | `GET /api/stats/triage` |
 | Set service and/or severity of an incident afterwards | `PATCH /api/incidents/{id}` |
 | See service/severity detected in an incident's logs (read-only) | `GET /api/incidents/{id}/suggestions` |
 | Import real incidents from a `.csv` or `.json` file (validate first with `dryRun=true`) | `POST /api/incidents/import` |
@@ -240,6 +242,14 @@ long, never silently cut: trim it to the relevant lines (the last 100 usually in
 a real import returns 503 and writes nothing; `dryRun=true` still works. If Ollama fails *during* an import,
 `notIndexed` counts the incidents that were saved but not embedded: run `POST /api/admin/reindex`.
 Imported incidents get today's date as their creation time, because the API has no field for the original timestamp.
+
+## Measuring triage accuracy
+
+Every triage answer is stored (`triage_runs`). After a triage, the incident page asks "Was this answer right?" (Yes,
+Partly, No). When the incident is later resolved, the suggested root cause is also compared with the real one by word
+overlap (F1). The **Accuracy** page in the UI and `GET /api/stats/triage` report accuracy (a partial counts as half),
+how often the model answered "insufficient data", the average overlap, and a per-service breakdown. Overlap measures
+wording, not meaning, so use it as a trend next to the human verdicts.
 
 ## Hybrid retrieval
 

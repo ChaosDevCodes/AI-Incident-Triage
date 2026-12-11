@@ -6,6 +6,7 @@ import com.incidenttriage.hints.LogHints;
 import com.incidenttriage.service.IncidentFilter;
 import com.incidenttriage.llm.TriageResult;
 import com.incidenttriage.service.IncidentService;
+import com.incidenttriage.service.TriageRunService;
 import com.incidenttriage.service.TriageService;
 import com.incidenttriage.service.SimilarityService;
 import jakarta.validation.Valid;
@@ -33,9 +34,11 @@ public class IncidentController {
     private final IncidentService incidentService;
     private final SimilarityService similarityService;
     private final TriageService triageService;
+    private final TriageRunService triageRunService;
 
     public IncidentController(IncidentService incidentService, SimilarityService similarityService,
-                              TriageService triageService) {
+                              TriageService triageService, TriageRunService triageRunService) {
+        this.triageRunService = triageRunService;
         this.incidentService = incidentService;
         this.similarityService = similarityService;
         this.triageService = triageService;
@@ -73,6 +76,14 @@ public class IncidentController {
     @PostMapping("/{id}/triage")
     public TriageResult triage(@PathVariable UUID id) {
         return triageService.triage(id);
+    }
+
+    /** Rates the latest triage answer of this incident; the verdicts feed GET /api/stats/triage. */
+    @PostMapping("/{id}/triage/feedback")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void feedback(@PathVariable UUID id, @Valid @RequestBody TriageFeedbackRequest request) {
+        incidentService.get(id); // 404 for an unknown incident
+        triageRunService.rateLatest(id, request.verdict(), request.comment());
     }
 
     /** Read-only suggestions for a missing service/severity, taken from the incident's logs. Nothing is saved. */

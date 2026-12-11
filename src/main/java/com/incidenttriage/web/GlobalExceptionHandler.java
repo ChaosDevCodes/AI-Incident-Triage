@@ -7,6 +7,7 @@ import com.incidenttriage.importer.InvalidImportFileException;
 import com.incidenttriage.service.IncidentNotFoundException;
 import com.incidenttriage.service.InvalidRunbookException;
 import com.incidenttriage.service.LlmOutputException;
+import com.incidenttriage.service.TriageRunNotFoundException;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -44,6 +45,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(IncidentNotFoundException.class)
     ResponseEntity<ApiError> notFound(IncidentNotFoundException ex) {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), null);
+    }
+
+    @ExceptionHandler(TriageRunNotFoundException.class)
+    ResponseEntity<ApiError> noTriageRun(TriageRunNotFoundException ex) {
+        return build(HttpStatus.CONFLICT, ex.getMessage(), null);
     }
 
     @ExceptionHandler(IncidentAlreadyResolvedException.class)

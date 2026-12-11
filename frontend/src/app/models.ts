@@ -115,3 +115,35 @@ export interface ImportRowError {
   row: number;
   message: string;
 }
+
+export type TriageVerdict = 'CORRECT' | 'PARTIAL' | 'INCORRECT';
+
+export interface TriageFeedbackRequest {
+  verdict: TriageVerdict;
+  comment?: string;
+}
+
+export interface ServiceStats {
+  service: string;
+  runs: number;
+  rated: number;
+  /** 0..1, null until at least one answer for the service is rated */
+  accuracy: number | null;
+}
+
+/** GET /api/stats/triage */
+export interface TriageStats {
+  totalRuns: number;
+  insufficientData: number;
+  insufficientDataRate: number | null;
+  rated: number;
+  correct: number;
+  partial: number;
+  incorrect: number;
+  /** (correct + 0.5 * partial) / rated; null before any rating */
+  accuracy: number | null;
+  comparedWithResolution: number;
+  /** mean word overlap between the suggestion and the real root cause, 0..1 */
+  averageOverlap: number | null;
+  byService: ServiceStats[];
+}

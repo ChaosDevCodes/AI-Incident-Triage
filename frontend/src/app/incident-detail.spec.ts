@@ -116,6 +116,48 @@ describe('IncidentDetail', () => {
       expect(text(fixture, '.triage .confidence')).toContain('MEDIUM');
     });
 
+    it('lets the engineer rate the answer and confirms it', async () => {
+      await open();
+      await clickTriage();
+      http.expectOne('/api/incidents/inc-1/triage').flush(triageResult());
+      await settle();
+
+      (fixture.nativeElement.querySelector('.feedback .fb-partial') as HTMLButtonElement).click();
+      const req = http.expectOne('/api/incidents/inc-1/triage/feedback');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ verdict: 'PARTIAL' });
+      req.flush(null);
+      await settle();
+
+      expect(text(fixture, '.feedback-thanks')).toContain('partial');
+      expect(fixture.nativeElement.querySelector('.feedback .fb-correct')).toBeNull();
+    });
+
+    it('shows the error and keeps the buttons when rating fails', async () => {
+      await open();
+      await clickTriage();
+      http.expectOne('/api/incidents/inc-1/triage').flush(triageResult());
+      await settle();
+
+      (fixture.nativeElement.querySelector('.feedback .fb-incorrect') as HTMLButtonElement).click();
+      http.expectOne('/api/incidents/inc-1/triage/feedback').flush({ message: 'nope' }, { status: 409, statusText: 'Conflict' });
+      await settle();
+
+      expect(text(fixture, '.feedback .error')).toContain('nope');
+      expect(fixture.nativeElement.querySelector('.feedback .fb-incorrect')).not.toBeNull();
+    });
+
+    it('does not ask for a rating when there was not enough data to answer', async () => {
+      await open();
+      await clickTriage();
+      http.expectOne('/api/incidents/inc-1/triage').flush(
+        triageResult({ likelyRootCause: 'insufficient data', suggestedFixes: [], confidence: 'NONE', references: [] }),
+      );
+      await settle();
+
+      expect(fixture.nativeElement.querySelector('.feedback')).toBeNull();
+    });
+
     it('makes incident references clickable and shows runbook references as plain labelled text', async () => {
       await open();
       await clickTriage();

@@ -30,9 +30,12 @@ public class TriageService {
     private final PromptBuilder promptBuilder;
     private final LlmClient llmClient;
     private final TriageResponseParser parser;
+    private final TriageRunService runService;
 
     public TriageService(IncidentService incidentService, RetrievalService retrievalService,
-                         PromptBuilder promptBuilder, LlmClient llmClient, TriageResponseParser parser) {
+                         PromptBuilder promptBuilder, LlmClient llmClient, TriageResponseParser parser,
+                         TriageRunService runService) {
+        this.runService = runService;
         this.incidentService = incidentService;
         this.retrievalService = retrievalService;
         this.promptBuilder = promptBuilder;
@@ -48,7 +51,7 @@ public class TriageService {
         // Anti-hallucination gate #1: with nothing to ground on, an LLM would just invent a plausible cause.
         if (!retrieval.hasUsefulContext()) {
             logSummary(incidentId, "INSUFFICIENT_DATA", 0, retrieval, 0, start);
-            return TriageResult.insufficientData();
+            return remember(incident, TriageResult.insufficientData());
         }
 
         BuiltPrompt prompt = promptBuilder.build(incident, retrieval);
@@ -63,7 +66,7 @@ public class TriageService {
                 TriageResult result = parser.parse(raw);
                 requireReferencesInContext(result, retrieval);
                 logSummary(incidentId, "OK", attempt, retrieval, llmNanos, start);
-                return result;
+                return remember(incident, result);
             } catch (InvalidLlmOutputException e) {
                 problem = e.getMessage();
                 // The validation message describes the shape problem only; it never includes the model's raw text.
@@ -74,6 +77,16 @@ public class TriageService {
         logSummary(incidentId, "INVALID_LLM_OUTPUT", MAX_ATTEMPTS, retrieval, llmNanos, start);
         throw new LlmOutputException("The language model did not return a valid triage answer after "
                 + MAX_ATTEMPTS + " attempts. Last problem: " + problem);
+    }
+
+    /** Stores the answer so it can be rated later. A storage problem must never fail the triage itself. */
+    private TriageResult remember(Incident incident, TriageResult result) {
+        try {
+            runService.record(incident, result);
+        } catch (RuntimeException e) {
+            log.warn("Could not record the triage run for incident {}: {}", incident.getId(), e.toString());
+        }
+        return result;
     }
 
     /** One structured line per triage: what was retrieved, how many LLM attempts, where the time went. */

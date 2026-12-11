@@ -32,11 +32,13 @@ public class IncidentService {
 
     private final LogHintExtractor hintExtractor;
     private final SensitiveDataRedactor redactor;
+    private final TriageRunService triageRunService;
 
     public IncidentService(IncidentRepository repository, LogNormalizer normalizer,
                            SimilarityService similarityService, LogHintExtractor hintExtractor,
-                           SensitiveDataRedactor redactor) {
+                           SensitiveDataRedactor redactor, TriageRunService triageRunService) {
         this.redactor = redactor;
+        this.triageRunService = triageRunService;
         this.repository = repository;
         this.normalizer = normalizer;
         this.similarityService = similarityService;
@@ -126,7 +128,9 @@ public class IncidentService {
             throw new IncidentAlreadyResolvedException(id);
         }
         incident.resolve(rootCause, fix);
-        return repository.save(incident);
+        Incident saved = repository.save(incident);
+        triageRunService.compareWithResolution(saved); // feeds the accuracy statistics
+        return saved;
     }
 
     @Transactional(readOnly = true)

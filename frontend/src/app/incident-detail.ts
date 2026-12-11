@@ -6,7 +6,7 @@ import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { describeError } from './api-error';
 import { IncidentApi } from './incident-api';
-import { ClassifyIncidentRequest, INSUFFICIENT_DATA, Incident, LogHints, SEVERITIES, Severity, SimilarIncident, TriageResult } from './models';
+import { ClassifyIncidentRequest, INSUFFICIENT_DATA, Incident, LogHints, SEVERITIES, Severity, SimilarIncident, TriageResult, TriageVerdict } from './models';
 import { notBlank } from './validators';
 
 @Component({
@@ -169,6 +169,19 @@ import { notBlank } from './validators';
                 </li>
               }
             </ul>
+            <div class="feedback">
+              @if (feedbackSent(); as sent) {
+                <p class="feedback-thanks" role="status">Thanks, recorded as {{ sent.toLowerCase() }}.</p>
+              } @else {
+                <span>Was this answer right?</span>
+                <button type="button" class="fb-correct" (click)="sendFeedback('CORRECT')" [disabled]="feedbackSending()">Yes</button>
+                <button type="button" class="fb-partial" (click)="sendFeedback('PARTIAL')" [disabled]="feedbackSending()">Partly</button>
+                <button type="button" class="fb-incorrect" (click)="sendFeedback('INCORRECT')" [disabled]="feedbackSending()">No</button>
+              }
+              @if (feedbackError(); as message) {
+                <p class="error" role="alert">{{ message }}</p>
+              }
+            </div>
           }
         }
       </section>
@@ -223,6 +236,9 @@ export class IncidentDetail {
   protected readonly triage = signal<TriageResult | null>(null);
   protected readonly triaging = signal(false);
   protected readonly triageError = signal<string | null>(null);
+  protected readonly feedbackSent = signal<TriageVerdict | null>(null);
+  protected readonly feedbackSending = signal(false);
+  protected readonly feedbackError = signal<string | null>(null);
 
   protected readonly severities = SEVERITIES;
   protected readonly hints = signal<LogHints | null>(null);
@@ -266,6 +282,7 @@ export class IncidentDetail {
     if (this.triaging()) return;
     this.triage.set(null);
     this.triageError.set(null);
+    this.resetFeedback();
     this.triaging.set(true);
     this.triageRequest = this.api.triage(this.id()).subscribe({
       next: (result) => {
@@ -277,6 +294,28 @@ export class IncidentDetail {
         this.triaging.set(false);
       },
     });
+  }
+
+  protected sendFeedback(verdict: TriageVerdict): void {
+    if (this.feedbackSending()) return;
+    this.feedbackSending.set(true);
+    this.feedbackError.set(null);
+    this.api.triageFeedback(this.id(), { verdict }).subscribe({
+      next: () => {
+        this.feedbackSent.set(verdict);
+        this.feedbackSending.set(false);
+      },
+      error: (err) => {
+        this.feedbackError.set(describeError(err));
+        this.feedbackSending.set(false);
+      },
+    });
+  }
+
+  private resetFeedback(): void {
+    this.feedbackSent.set(null);
+    this.feedbackSending.set(false);
+    this.feedbackError.set(null);
   }
 
   /** Copies a detected value into the form. The user still has to press Save. */
@@ -350,6 +389,7 @@ export class IncidentDetail {
     this.triage.set(null);
     this.triageError.set(null);
     this.triaging.set(false);
+    this.resetFeedback();
     this.resolveError.set(null);
     this.resolutionForm.reset();
     this.classifyForm.reset();
