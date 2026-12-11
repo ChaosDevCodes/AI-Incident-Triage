@@ -6,10 +6,12 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /** {@link LlmClient} backed by whatever Spring AI {@link ChatModel} is configured (Ollama by default). */
 @Component
+@ConditionalOnProperty(name = "triage.llm.provider", havingValue = "ollama", matchIfMissing = true)
 public class SpringAiLlmClient implements LlmClient {
 
     private final ChatModel chatModel;

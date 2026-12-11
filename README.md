@@ -243,6 +243,43 @@ a real import returns 503 and writes nothing; `dryRun=true` still works. If Olla
 `notIndexed` counts the incidents that were saved but not embedded: run `POST /api/admin/reindex`.
 Imported incidents get today's date as their creation time, because the API has no field for the original timestamp.
 
+## Opening incidents from monitoring and Slack
+
+Disabled until you configure a secret.
+
+```bash
+export TRIAGE_WEBHOOK_TOKEN=change-me
+
+# Prometheus Alertmanager: add a webhook receiver pointing at this URL, with the header below.
+#   url: http://<host>:8080/api/webhooks/alertmanager     http_config: { authorization / custom header X-Webhook-Token }
+# Only firing alerts create incidents (service from the service/app/job/namespace label, severity from the severity label).
+
+# Anything else (PagerDuty rules, Sentry, Grafana, scripts): one JSON incident
+curl -s -X POST localhost:8080/api/webhooks/generic -H 'X-Webhook-Token: change-me' -H 'Content-Type: application/json' \
+  -d '{"title":"Disk full on db-1","service":"db","severity":"HIGH","logText":"no space left on device"}'
+```
+
+**Slack:** create a Slack app with a slash command `/triage` whose request URL is
+`https://<public-host>/api/webhooks/slack`, set `SLACK_SIGNING_SECRET` to the app's signing secret and
+`TRIAGE_PUBLIC_URL` to where the UI is served (for links). `/triage <paste the error>` opens an incident, acknowledges at
+once (Slack allows 3 seconds) and posts the root cause, fixes and a link into the channel when triage finishes. Requests
+are verified with Slack's signature (and rejected after 5 minutes); replies are only sent to `hooks.slack.com`. Slack must
+be able to reach the server, so a local demo needs a tunnel.
+
+## Choosing the model
+
+Triage answers come from local Ollama by default. Set `TRIAGE_LLM_PROVIDER` to switch only the chat model (embeddings stay
+on Ollama, so stored vectors keep one size):
+
+| Provider | Settings |
+|---|---|
+| `ollama` (default) | `spring.ai.ollama.*`; nothing leaves your machine |
+| `openai` | `TRIAGE_LLM_API_KEY`, optional `TRIAGE_LLM_MODEL` (default `gpt-4o-mini`) and `TRIAGE_LLM_BASE_URL` for OpenAI-compatible servers such as vLLM or LM Studio |
+| `anthropic` | `TRIAGE_LLM_API_KEY` (required), optional `TRIAGE_LLM_MODEL` (default `claude-haiku-5-5`) |
+
+A hosted provider receives the incident text. Secrets are masked first (see "Privacy"), but check that sending your data
+to that provider is allowed. The live-streaming endpoint falls back to one piece for these providers.
+
 ## Insights: outages, trends and runbook gaps
 
 The **Insights** page (and `/api/insights/*`) turns the incident history into three views:

@@ -84,6 +84,27 @@ triage:
     cluster-window-hours: 24      # only incidents opened in this window are clustered
     cluster-max-incidents: 100    # cap: each incident costs one similarity search
 
+  llm:
+    # Chat model for triage. Embeddings always stay on local Ollama.
+    #   ollama    local model from spring.ai.ollama (default; nothing leaves your machine)
+    #   openai    OpenAI or any OpenAI-compatible server (base-url), e.g. vLLM or LM Studio
+    #   anthropic Anthropic Messages API (needs api-key)
+    # A hosted provider receives the (redacted) incident text: check that this is allowed for your data.
+    provider: ${TRIAGE_LLM_PROVIDER:ollama}
+    model: ${TRIAGE_LLM_MODEL:}
+    base-url: ${TRIAGE_LLM_BASE_URL:}
+    api-key: ${TRIAGE_LLM_API_KEY:}
+    json-mode: true
+    timeout-seconds: 60
+    max-tokens: 1024
+
+  webhooks:
+    # Empty = disabled. token protects /api/webhooks/alertmanager and /generic (header X-Webhook-Token).
+    token: ${TRIAGE_WEBHOOK_TOKEN:}
+    # Signing secret of your Slack app (slash command /triage -> POST /api/webhooks/slack). Empty = disabled.
+    slack-signing-secret: ${SLACK_SIGNING_SECRET:}
+    public-url: ${TRIAGE_PUBLIC_URL:http://localhost:4200}   # base URL used for links in Slack messages
+
   security:
     # Both empty = open local demo. With api-key set, every /api/** call (except webhooks) needs the X-API-Key header.
     # admin-key, if set, protects /api/admin/** on its own.
