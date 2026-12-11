@@ -63,10 +63,19 @@ public class RetrievalEvaluator {
     private final IncidentRepository incidentRepository;
     private final SimilarityService rankAllOthers;
     private final RetrievalService rankingOnlyRetrieval;
-    private final Map<String, UUID> idsByKey = new HashMap<>();
+    private final Map<String, UUID> idsByKey;
+    private final RunbookRepository runbookRepository;
 
     public RetrievalEvaluator(IncidentService incidentService, RunbookService runbookService, VectorIndex vectorIndex,
                               IncidentRepository incidentRepository, RunbookRepository runbookRepository) {
+        this(incidentService, runbookService, vectorIndex, incidentRepository, runbookRepository, new HashMap<>());
+    }
+
+    private RetrievalEvaluator(IncidentService incidentService, RunbookService runbookService, VectorIndex vectorIndex,
+                               IncidentRepository incidentRepository, RunbookRepository runbookRepository,
+                               Map<String, UUID> idsByKey) {
+        this.idsByKey = idsByKey;
+        this.runbookRepository = runbookRepository;
         this.incidentService = incidentService;
         this.runbookService = runbookService;
         this.incidentRepository = incidentRepository;
@@ -76,6 +85,11 @@ public class RetrievalEvaluator {
         this.rankingOnlyRetrieval = new RetrievalService(
                 new SimilarityService(vectorIndex, incidentRepository, new SimilarityProperties(3, 0.0)),
                 vectorIndex, runbookRepository, new RetrievalProperties(3, 0.0));
+    }
+
+    /** The same ingested corpus, searched through a different index (e.g. pure vector vs hybrid). No re-ingest. */
+    public RetrievalEvaluator searchingWith(VectorIndex other) {
+        return new RetrievalEvaluator(incidentService, runbookService, other, incidentRepository, runbookRepository, idsByKey);
     }
 
     public RetrievalFixture fixture() {

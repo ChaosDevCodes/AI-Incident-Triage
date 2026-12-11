@@ -9,6 +9,34 @@ The default setup uses Ollama for chat and embeddings and PostgreSQL + pgvector 
 required. The included demo incidents and runbooks are synthetic. By default these services run locally; changing
 `OLLAMA_URL` or `DB_URL` can send or store incident data on other systems.
 
+## At a glance
+
+![Incident page: similar past incidents, triage with references, and a rating](docs/img/incident-triage.png)
+
+*Screenshots use made-up sample data (the API is mocked), to show the screens.*
+
+| Insights | Triage accuracy |
+|---|---|
+| ![Insights: outage clusters, trends, runbook gaps](docs/img/insights.png) | ![Accuracy: verdicts, insufficient-data rate, per-service accuracy](docs/img/accuracy.png) |
+
+```mermaid
+flowchart LR
+    subgraph In[Where incidents come from]
+        UI[Web UI / API]
+        AM[Alertmanager and other tools]
+        SL[Slack /triage]
+    end
+    In --> RED[Redact secrets and PII]
+    RED --> STORE[(PostgreSQL + pgvector<br/>incidents, runbooks, triage runs)]
+    STORE --> RET[Hybrid retrieval<br/>vector + full-text, rank fusion]
+    RET --> LLM[Chat model<br/>Ollama, OpenAI-compatible or Anthropic]
+    LLM --> ANS[Validated answer with references<br/>or "insufficient data"]
+    ANS --> FB[Engineer verdict + real root cause]
+    FB --> ACC[Accuracy, trends, runbook gaps]
+    ACC -.improves.-> STORE
+    ANS --> OBS[Prometheus metrics, Grafana]
+```
+
 ## What it does
 
 | Capability | Endpoint |
@@ -24,6 +52,10 @@ required. The included demo incidents and runbooks are synthetic. By default the
 | Set service and/or severity of an incident afterwards | `PATCH /api/incidents/{id}` |
 | See service/severity detected in an incident's logs (read-only) | `GET /api/incidents/{id}/suggestions` |
 | Import real incidents from a `.csv` or `.json` file (validate first with `dryRun=true`) | `POST /api/incidents/import` |
+| Live triage over Server-Sent Events (progress, raw reply, then the validated result) | `POST /api/incidents/{id}/triage/stream` |
+| Groups of open incidents that look like one outage; trends; incidents no runbook covers | `GET /api/insights/clusters`, `/trends`, `/runbook-gaps` |
+| Draft a runbook (Markdown) from resolved incidents | `POST /api/incidents/{id}/runbook-draft` |
+| Open incidents from Alertmanager or any tool; Slack `/triage` command | `POST /api/webhooks/alertmanager`, `/generic`, `/slack` |
 | Load 30 synthetic incidents and 3 runbooks; repair the search index | `POST /api/admin/seed`, `POST /api/admin/reindex` |
 
 ## Typical workflow
@@ -42,6 +74,9 @@ A small Angular 21 app in `frontend/` (standalone components, signals, plain CSS
 - **Import:** upload a `.csv` or `.json` file. *Check file* is a dry run that saves nothing; *Import* saves, and both show the report (counts and row-numbered problems).
 - **Incident detail:** similar past incidents with scores, a **Run triage** button (root cause, fixes, confidence, clickable
   references, and a clear "not enough data" message), and a form to record the resolution.
+- **Run live:** the same triage, shown as it is produced. **Was this answer right?** buttons rate the answer.
+- **Insights:** likely-same-outage clusters, trends, recurring root causes, and runbook gaps with a "Draft runbook" action.
+- **Accuracy:** verdict-based accuracy, "insufficient data" rate, overlap with real root causes, per service.
 - Loading and error states everywhere. Error messages show the backend's text and request id.
 
 ```bash
@@ -103,6 +138,17 @@ sequenceDiagram
         T-->>U: validated JSON, or 502 if still invalid
     end
 ```
+
+## One-command start (Docker)
+
+```bash
+./start.sh        # PostgreSQL + Ollama (downloads the models once) + backend + UI
+# then, in another terminal, load the demo data and open http://localhost:4200
+curl -X POST localhost:8080/api/admin/seed
+```
+
+The first run builds two images and downloads a few GB of models. This path has not been exercised in the environment
+where it was written (no Docker there), so treat a failure as a bug to report. The manual steps below are the tested route.
 
 ## Run it locally
 
@@ -369,7 +415,8 @@ mvn verify       # unit + integration tests + coverage gate (needs Docker runnin
 |---|---|---|
 | Backend | Unit and integration coverage for incident flows, retrieval, runbooks, imports, API errors, and persistence | JUnit 5, Mockito, Spring Boot Test, and Testcontainers; AI services are stubbed for repeatable tests |
 | Retrieval evaluation | Checks whether known related incidents and runbooks are retrieved | Runs with deterministic test embeddings; optional real-Ollama evaluations are available |
-| Frontend | API client and incident list, form, import, and detail-screen behavior | Jasmine/Karma with mocked HTTP; runs in CI |
+| Backend (no Docker needed) | Redaction, hybrid-search fusion, accuracy statistics, clustering, trends, runbook gaps, API-key filter, webhooks and Slack signature checking, LLM providers (against a local fake HTTP server) | JUnit 5 and Mockito; run with `mvn test -Dtest='*Test'` |
+| Frontend | API client and incident list, form, import, insights, accuracy and detail-screen behavior | Jasmine/Karma with mocked HTTP; runs in CI |
 | Coverage gate | Service-layer minimums of 90% line and 80% branch coverage | Enforced by `mvn verify` and CI |
 
 ## CI
@@ -382,9 +429,12 @@ then a Docker image build with `push: false`. There is no deploy job.
 ```
 src/main/java/com/incidenttriage/
   web/        controllers, request/response records, GlobalExceptionHandler, request-id and size-limit filters
-  service/    IncidentService, SimilarityService, RetrievalService, TriageService, RunbookService, SeedService
-  llm/        LlmClient (interface), SpringAiLlmClient, PromptBuilder, TriageResponseParser, TriageResult
-  vector/     VectorIndex (interface), SpringAiVectorIndex
+  service/    IncidentService, SimilarityService, RetrievalService, TriageService, RunbookService, SeedService,
+              TriageRunService (feedback, accuracy), ClusterService, TrendService, RunbookGapService
+  llm/        LlmClient (interface), SpringAiLlmClient, OpenAiCompatibleLlmClient, AnthropicLlmClient, PromptBuilder, ...
+  vector/     VectorIndex (interface), SpringAiVectorIndex, JdbcKeywordSearch, RankFusion
+  redact/     SensitiveDataRedactor         webhook/  Alertmanager, generic and Slack endpoints
+  ops/        Prometheus config and Grafana dashboard
   normalize/  LogNormalizer         chunk/  MarkdownChunker        seed/  demo-data loader
   domain/     entities and plain records     repository/  Spring Data repositories
 frontend/                           Angular UI (src/app: one file per screen + api client)
@@ -392,6 +442,24 @@ src/main/resources/
   prompts/    triage-system.txt, triage-user.txt, triage-retry.txt   (prompt wording lives in files)
   db/migration/  Flyway SQL        seed/  incidents.json + runbooks (synthetic)
 ```
+
+## Benchmarks
+
+Numbers for this table come from a run, not from estimates. Cells marked "not run" are waiting for one. Reproduce with
+Ollama running and the models pulled:
+
+```bash
+mvn test -Dtest=HybridBenchmarkOllamaIT -Deval.ollama=true   # prints these two rows
+```
+
+| Embedding model | Search | recall@3 | MRR | median search ms |
+|---|---|---|---|---|
+| nomic-embed-text | pure vector | not run | not run | not run |
+| nomic-embed-text | hybrid (vector + full-text) | not run | not run | not run |
+
+The corpus is the 10 labelled incidents (5 similar pairs) and 3 runbooks used by `RetrievalEvaluationOllamaIT`, so it is
+small: a difference of one pair moves recall@3 by 0.1. Triage latency depends on the chat model and your hardware; read it
+from `triage_duration_seconds` on the Grafana dashboard rather than from a table here.
 
 ## Scope and data handling
 

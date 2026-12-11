@@ -34,7 +34,7 @@ import { TriageStats } from './models';
             <div><dt>Rated</dt><dd class="rated">{{ s.rated }} ({{ s.correct }} right, {{ s.partial }} partly, {{ s.incorrect }} wrong)</dd></div>
             <div>
               <dt>"Insufficient data" rate</dt>
-              <dd class="insufficient">{{ s.insufficientDataRate === null ? '–' : (s.insufficientDataRate | percent: '1.0-0') }}</dd>
+              <dd class="insufficient-rate">{{ s.insufficientDataRate === null ? '–' : (s.insufficientDataRate | percent: '1.0-0') }}</dd>
             </div>
             <div>
               <dt>Overlap with real root cause</dt>

@@ -46,7 +46,7 @@ describe('TriageStatsPage', () => {
     expect(text(fixture, '.total')).toBe('10');
     expect(text(fixture, '.accuracy')).toBe('63%');
     expect(text(fixture, '.rated')).toContain('2 right, 1 partly, 1 wrong');
-    expect(text(fixture, '.insufficient')).toBe('20%');
+    expect(text(fixture, '.insufficient-rate')).toBe('20%');
     expect(text(fixture, '.overlap')).toContain('40%');
     expect(all(fixture, 'table.by-service tbody tr').length).toBe(1);
   });
