@@ -31,6 +31,16 @@ class CorsIT {
     }
 
     @Test
+    void preflightForPatchIsAllowedSoTheUiCanSetServiceAndSeverity() throws Exception {
+        mockMvc.perform(options("/api/incidents/00000000-0000-0000-0000-000000000000")
+                        .header("Origin", "http://localhost:4200")
+                        .header("Access-Control-Request-Method", "PATCH")
+                        .header("Access-Control-Request-Headers", "content-type"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Methods", org.hamcrest.Matchers.containsString("PATCH")));
+    }
+
+    @Test
     void actualRequestsFromTheDevServerCarryTheAllowOriginHeader() throws Exception {
         mockMvc.perform(get("/api/incidents").header("Origin", "http://localhost:4200"))
                 .andExpect(status().isOk())

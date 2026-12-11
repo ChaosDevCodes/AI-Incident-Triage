@@ -147,8 +147,13 @@ sequenceDiagram
 curl -X POST localhost:8080/api/admin/seed
 ```
 
-The first run builds two images and downloads a few GB of models. This path has not been exercised in the environment
-where it was written (no Docker there), so treat a failure as a bug to report. The manual steps below are the tested route.
+`start.sh` runs `docker compose --profile full up --build`, which starts five containers: PostgreSQL + pgvector, Ollama,
+a one-off `ollama-init` that pulls `llama3.2` and `nomic-embed-text` (later starts skip the download), the backend on
+`:8080`, and the Angular UI on `:4200` (served by nginx, the origin the API allows through CORS). The first run builds
+two images and downloads a few GB of models. This path has not been exercised in the environment where it was written
+(no Docker there), so treat a failure as a bug to report. The manual steps below are the tested route.
+
+The compose project name is pinned (`aiknowledgeassistant`), so moving or renaming this folder keeps the database volume.
 
 ## Run it locally
 
@@ -244,9 +249,10 @@ Every error, from any layer, has the same JSON shape, including a `requestId` th
 | Status | When |
 |---|---|
 | 400 | validation failure, malformed JSON, unknown enum value, bad UUID, unsupported runbook type, empty file |
+| 401 / 403 | API key missing (401) or wrong (403) when `TRIAGE_API_KEY` is set; webhook token or Slack signature missing/wrong (401), or the webhook or Slack integration is not configured (403) |
 | 404 | unknown incident or path |
-| 409 | incident already resolved |
-| 413 | request larger than 1 MB |
+| 409 | incident already resolved; rating a triage answer when the incident has not been triaged yet |
+| 413 | request larger than 1 MB; more than 50 alerts in one Alertmanager call |
 | 502 | the LLM answered twice with invalid output (one retry is allowed) |
 | 503 | Ollama is unreachable (chat or embedding) |
 | 500 | anything unexpected; the message is generic and nothing internal is leaked |
@@ -400,6 +406,13 @@ blocks, emails and card numbers with placeholders such as `<SECRET>` and `<EMAIL
 | `triage.retrieval.runbook-top-k` / `runbook-min-score` | `3` / `0.70` | runbook chunks given to the LLM |
 | `triage.chunking.max-chars` / `overlap-chars` | `800` / `100` | runbook chunk size and overlap |
 | `triage.import.max-rows` | `1000` | a file with more rows is rejected (each row costs one embedding call) |
+| `triage.hybrid.enabled` / `candidate-pool` / `rescue-margin` / `rrf-k` | `true` / `20` / `0.05` / `60` | hybrid search (vector + full-text) |
+| `triage.insights.cluster-threshold` / `cluster-window-hours` / `cluster-max-incidents` | `0.85` / `24` / `100` | outage clustering |
+| `triage.llm.provider` / `model` / `base-url` / `api-key` | `ollama` / empty / empty / empty | chat provider (`TRIAGE_LLM_*`); `timeout-seconds` 60, `max-tokens` 1024 |
+| `triage.webhooks.token` / `slack-signing-secret` / `public-url` | empty / empty / `http://localhost:4200` | webhooks are disabled while empty (`TRIAGE_WEBHOOK_TOKEN`, `SLACK_SIGNING_SECRET`, `TRIAGE_PUBLIC_URL`) |
+| `triage.security.api-key` / `admin-key` | empty | open demo while empty (`TRIAGE_API_KEY`, `TRIAGE_ADMIN_KEY`) |
+| `triage.redaction.enabled` | `true` | mask secrets and personal data before storing, embedding or prompting |
+| `triage.cors.allowed-origins` | `http://localhost:4200` | comma-separated browser origins |
 | `triage.limits.max-request-bytes` | `1048576` | requests above this get 413 before parsing |
 | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `OLLAMA_URL` | localhost values | environment overrides |
 | `SPRING_PROFILES_ACTIVE=json` | off | one JSON object per log line |
@@ -425,26 +438,36 @@ mvn verify       # unit + integration tests + coverage gate (needs Docker runnin
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request: `mvn verify` (all tests and the coverage gate),
-then a Docker image build with `push: false`. There is no deploy job.
+`.github/workflows/ci.yml` runs on every push and pull request, in three jobs:
+
+1. **Backend:** `mvn verify` on Java 21 (all tests and the coverage gate); test and coverage reports are uploaded.
+2. **Frontend:** `npm ci`, the Karma/Jasmine specs in headless Chrome, and a production build (Node 22).
+3. **Docker image:** builds the backend image with `push: false`, after the backend job passes.
+
+There is no deploy job.
 
 ## Project layout
 
 ```
 src/main/java/com/incidenttriage/
-  web/        controllers, request/response records, GlobalExceptionHandler, request-id and size-limit filters
-  service/    IncidentService, SimilarityService, RetrievalService, TriageService, RunbookService, SeedService,
-              TriageRunService (feedback, accuracy), ClusterService, TrendService, RunbookGapService
+  web/        controllers (incidents, import, runbooks, insights, stats, admin, live triage stream), request/response
+              records, GlobalExceptionHandler, filters (request id, size limit, API key), CORS
+  service/    IncidentService, IncidentImportService, SimilarityService, RetrievalService, TriageService, RunbookService,
+              SeedService, TriageRunService (feedback, accuracy), ClusterService, TrendService, RunbookGapService
   llm/        LlmClient (interface), SpringAiLlmClient, OpenAiCompatibleLlmClient, AnthropicLlmClient, PromptBuilder, ...
   vector/     VectorIndex (interface), SpringAiVectorIndex, JdbcKeywordSearch, RankFusion
   redact/     SensitiveDataRedactor         webhook/  Alertmanager, generic and Slack endpoints
-  ops/        Prometheus config and Grafana dashboard
+  hints/      service/severity detected in logs        importer/  CSV and JSON file parser
   normalize/  LogNormalizer         chunk/  MarkdownChunker        seed/  demo-data loader
   domain/     entities and plain records     repository/  Spring Data repositories
-frontend/                           Angular UI (src/app: one file per screen + api client)
+frontend/                           Angular UI (src/app: one file per screen + api client, API-key interceptor, SSE reader)
 src/main/resources/
   prompts/    triage-system.txt, triage-user.txt, triage-retry.txt   (prompt wording lives in files)
-  db/migration/  Flyway SQL        seed/  incidents.json + runbooks (synthetic)
+  db/migration/  Flyway SQL, V1-V6 (pgvector, core tables, optional service/severity, full-text index,
+                 triage runs, incident source ref)        seed/  incidents.json + runbooks (synthetic)
+ops/          Prometheus config and Grafana dashboard
+examples/     sample import files (CSV and JSON)           docs/img/  README screenshots
+start.sh      one-command Docker start (compose "full" profile)
 ```
 
 ## Benchmarks
