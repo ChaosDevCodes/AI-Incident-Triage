@@ -14,6 +14,10 @@ import {
   IncidentFilters,
   ResolveIncidentRequest,
   SimilarIncident,
+  IncidentCluster,
+  RunbookDraft,
+  RunbookGap,
+  TrendReport,
   TriageFeedbackRequest,
   TriageResult,
   TriageStats,
@@ -93,6 +97,23 @@ export class IncidentApi {
       });
       return () => controller.abort();
     });
+  }
+
+  clusters(): Observable<IncidentCluster[]> {
+    return this.http.get<IncidentCluster[]>(`${this.base}/insights/clusters`);
+  }
+
+  trends(days: number): Observable<TrendReport> {
+    return this.http.get<TrendReport>(`${this.base}/insights/trends`, { params: new HttpParams().set('days', days) });
+  }
+
+  runbookGaps(): Observable<RunbookGap> {
+    return this.http.get<RunbookGap>(`${this.base}/insights/runbook-gaps`);
+  }
+
+  /** Drafts a runbook (Markdown) from resolved incidents; nothing is saved. */
+  runbookDraft(id: string): Observable<RunbookDraft> {
+    return this.http.post<RunbookDraft>(`${this.base}/incidents/${id}/runbook-draft`, null);
   }
 
   /** Rates the latest triage answer of the incident. */

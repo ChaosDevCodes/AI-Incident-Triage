@@ -154,3 +154,40 @@ export type TriageStreamEvent =
   | { event: 'token'; data: { text: string } }
   | { event: 'result'; data: TriageResult }
   | { event: 'error'; data: { message: string } };
+
+export interface ClusterMember {
+  incidentId: string;
+  title: string;
+  service: string | null;
+  createdAt: string;
+}
+
+/** Open incidents that look like one outage. */
+export interface IncidentCluster {
+  size: number;
+  strongestLink: number;
+  services: string[];
+  members: ClusterMember[];
+}
+
+export interface TrendReport {
+  days: number;
+  total: number;
+  open: number;
+  resolved: number;
+  averageResolutionHours: number | null;
+  byService: { service: string; incidents: number }[];
+  weekly: { weekStart: string; created: number; resolved: number; averageResolutionHours: number | null }[];
+  recurringCauses: { rootCause: string; occurrences: number; services: string[] }[];
+}
+
+export interface RunbookGap {
+  total: number;
+  byService: { service: string; gaps: number }[];
+  incidents: { incidentId: string; title: string; service: string | null; status: IncidentStatus; detectedAt: string }[];
+}
+
+export interface RunbookDraft {
+  markdown: string;
+  basedOnIncidents: string[];
+}

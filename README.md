@@ -243,6 +243,20 @@ a real import returns 503 and writes nothing; `dryRun=true` still works. If Olla
 `notIndexed` counts the incidents that were saved but not embedded: run `POST /api/admin/reindex`.
 Imported incidents get today's date as their creation time, because the API has no field for the original timestamp.
 
+## Insights: outages, trends and runbook gaps
+
+The **Insights** page (and `/api/insights/*`) turns the incident history into three views:
+
+- **Clusters** (`GET /api/insights/clusters`): open incidents from the last 24 hours whose similarity is at least
+  `triage.insights.cluster-threshold` (0.85) are grouped, single-link, so twenty alerts for one outage read as one item.
+  Each incident costs one similarity search, so at most `cluster-max-incidents` (100) are examined.
+- **Trends** (`GET /api/insights/trends?days=30`): volume per service and week, average time to resolve, and root causes
+  recorded on two or more resolved incidents ("this keeps coming back"). Causes are matched after lower-casing and
+  stripping punctuation, so differently worded causes count separately.
+- **Runbook gaps** (`GET /api/insights/runbook-gaps`): incidents whose latest triage said "insufficient data".
+  `POST /api/incidents/{id}/runbook-draft` writes a Markdown runbook from that incident's resolution and the closest
+  resolved incidents. It refuses when nothing is resolved yet, and saves nothing: review it, then upload it as a runbook.
+
 ## Live triage (streaming)
 
 `POST /api/incidents/{id}/triage/stream` answers with Server-Sent Events: `status` (retrieving, generating, retrying),

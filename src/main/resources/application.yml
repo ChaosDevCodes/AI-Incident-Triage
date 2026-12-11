@@ -79,6 +79,11 @@ triage:
     rescue-margin: 0.05  # incidents this far below min-score are kept if they also match on keywords
     rrf-k: 60            # reciprocal rank fusion constant
 
+  insights:
+    cluster-threshold: 0.85       # open incidents at least this similar are grouped as one outage
+    cluster-window-hours: 24      # only incidents opened in this window are clustered
+    cluster-max-incidents: 100    # cap: each incident costs one similarity search
+
   security:
     # Both empty = open local demo. With api-key set, every /api/** call (except webhooks) needs the X-API-Key header.
     # admin-key, if set, protects /api/admin/** on its own.

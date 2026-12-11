@@ -1,6 +1,8 @@
 package com.incidenttriage.repository;
 
 import com.incidenttriage.domain.Incident;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -13,4 +15,8 @@ public interface IncidentRepository extends JpaRepository<Incident, UUID>, JpaSp
      * "is null", so incidents without a log or stack trace can be recognised too.
      */
     boolean existsByServiceAndTitleAndLogTextAndStackTrace(String service, String title, String logText, String stackTrace);
+
+    List<Incident> findByCreatedAtAfterOrderByCreatedAtDesc(Instant after, org.springframework.data.domain.Pageable page);
+
+    List<Incident> findByCreatedAtAfter(Instant after);
 }
