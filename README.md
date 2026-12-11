@@ -298,7 +298,8 @@ export TRIAGE_WEBHOOK_TOKEN=change-me
 
 # Prometheus Alertmanager: add a webhook receiver pointing at this URL, with the header below.
 #   url: http://<host>:8080/api/webhooks/alertmanager     http_config: { authorization / custom header X-Webhook-Token }
-# Only firing alerts create incidents, and an alert's fingerprint keeps a redelivery from creating a second one while the first is still open (service from the service/app/job/namespace label, severity from the severity label).
+# Only firing alerts create incidents (service from the service/app/job/namespace label, severity from the severity label).
+# A redelivered alert with the same fingerprint is skipped while its incident is open; resolving the incident frees the key.
 
 # Anything else (PagerDuty rules, Sentry, Grafana, scripts): one JSON incident
 curl -s -X POST localhost:8080/api/webhooks/generic -H 'X-Webhook-Token: change-me' -H 'Content-Type: application/json' \
