@@ -345,8 +345,8 @@ src/main/resources/
 ## Scope and data handling
 
 This project is intended for local development and demonstrations, not as a production incident-management service.
-It has no authentication or authorization, and its administrative endpoints are open. Do not expose it to an
-untrusted network.
+By default it has no authentication and its administrative endpoints are open. An optional shared API key (see "API
+keys") adds basic protection, but there are no user accounts or roles. Do not expose it to an untrusted network.
 
 Incident logs, stack traces, imported files, and uploaded runbooks may contain sensitive information. Use synthetic or
 appropriately sanitized data unless you have approval to process the source material. PostgreSQL stores incident and
