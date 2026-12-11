@@ -73,6 +73,12 @@ triage:
     # it was not given. Only 15 pairs have a right runbook, so treat this as +/- 0.01.
     runbook-min-score: 0.70
 
+  hybrid:
+    enabled: true        # fuse vector search with PostgreSQL full-text search (exact error codes, class names, hosts)
+    candidate-pool: 20   # candidates taken from each side before fusion
+    rescue-margin: 0.05  # incidents this far below min-score are kept if they also match on keywords
+    rrf-k: 60            # reciprocal rank fusion constant
+
   redaction:
     enabled: true   # mask passwords, tokens, keys, emails and card numbers before storing, embedding or prompting
 

@@ -241,6 +241,16 @@ a real import returns 503 and writes nothing; `dryRun=true` still works. If Olla
 `notIndexed` counts the incidents that were saved but not embedded: run `POST /api/admin/reindex`.
 Imported incidents get today's date as their creation time, because the API has no field for the original timestamp.
 
+## Hybrid retrieval
+
+Embeddings are good at meaning and weak at exact identifiers (`ORA-00054`, a class name, a hostname). Search therefore
+runs two ways and fuses them with reciprocal rank fusion: pgvector cosine similarity, and PostgreSQL full-text search
+over the same rows (`content_tsv`, migration V4). Reported scores stay cosine similarities. An incident up to
+`triage.hybrid.rescue-margin` below `min-score` is still returned if it also matches on keywords; runbooks are
+reordered but never rescued, because their threshold is tuned for precision. Set `triage.hybrid.enabled=false` for
+pure vector search. The effect on recall@3 and MRR has not been measured yet: run `RetrievalEvaluationOllamaIT` with
+hybrid on and off and record the numbers.
+
 ## Privacy: secrets are masked before storage
 
 Logs often contain credentials. Before an incident is stored, embedded or sent to the LLM, `SensitiveDataRedactor`

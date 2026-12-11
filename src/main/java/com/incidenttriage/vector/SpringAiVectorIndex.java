@@ -1,12 +1,17 @@
 package com.incidenttriage.vector;
 
 import com.incidenttriage.llm.LlmUnavailableException;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
@@ -17,10 +22,22 @@ public class SpringAiVectorIndex implements VectorIndex {
     private static final String TYPE = "type";
     private static final String REF_ID = "refId";
 
-    private final VectorStore vectorStore;
+    private static final Logger log = LoggerFactory.getLogger(SpringAiVectorIndex.class);
 
+    private final VectorStore vectorStore;
+    private final KeywordSearch keywordSearch;
+    private final HybridProperties hybrid;
+
+    /** Pure vector search (no keyword side). */
     public SpringAiVectorIndex(VectorStore vectorStore) {
+        this(vectorStore, null, new HybridProperties(false, 20, 0.05, 60));
+    }
+
+    @Autowired
+    public SpringAiVectorIndex(VectorStore vectorStore, KeywordSearch keywordSearch, HybridProperties hybrid) {
         this.vectorStore = vectorStore;
+        this.keywordSearch = keywordSearch;
+        this.hybrid = hybrid;
     }
 
     @Override
@@ -34,8 +51,38 @@ public class SpringAiVectorIndex implements VectorIndex {
         }
     }
 
+    /**
+     * With hybrid search on, candidates come from the vector index (cosine) and from a keyword index, and the two
+     * rankings are merged with reciprocal rank fusion. Reported scores stay cosine similarities. Incidents just below
+     * {@code minScore} are still returned when they also match on keywords (see {@link HybridProperties}).
+     */
     @Override
     public List<VectorMatch> search(String query, DocType type, int topK, double minScore) {
+        boolean useKeywords = hybrid.enabled() && keywordSearch != null;
+        if (!useKeywords) {
+            return vectorSearch(query, type, topK, minScore);
+        }
+        double margin = type == DocType.INCIDENT ? hybrid.rescueMargin() : 0.0;
+        int pool = Math.max(hybrid.candidatePool(), topK);
+        List<VectorMatch> candidates = vectorSearch(query, type, pool, Math.max(0.0, minScore - margin));
+        List<UUID> keywordRanking;
+        try {
+            keywordRanking = keywordSearch.search(query, type, pool);
+        } catch (DataAccessException e) {
+            log.warn("Keyword search failed, using vector results only: {}", e.toString());
+            return candidates.stream().filter(m -> m.score() >= minScore).limit(topK).toList();
+        }
+        Set<UUID> keywordHits = new HashSet<>(keywordRanking);
+        Map<UUID, Double> fused = RankFusion.fuse(
+                candidates.stream().map(VectorMatch::id).toList(), keywordRanking, hybrid.rrfK());
+        return candidates.stream()
+                .filter(m -> m.score() >= minScore || keywordHits.contains(m.id()))
+                .sorted((a, b) -> Double.compare(fused.get(b.id()), fused.get(a.id())))
+                .limit(topK)
+                .toList();
+    }
+
+    private List<VectorMatch> vectorSearch(String query, DocType type, int topK, double minScore) {
         SearchRequest request = SearchRequest.builder()
                 .query(query)
                 .topK(topK)
