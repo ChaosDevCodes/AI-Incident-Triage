@@ -37,7 +37,8 @@ class IncidentServiceTest {
     @BeforeEach
     void setUp() {
         // LogNormalizer is a pure function, so we use the real one instead of mocking it.
-        service = new IncidentService(repository, new LogNormalizer(), similarityService, new LogHintExtractor());
+        service = new IncidentService(repository, new LogNormalizer(), similarityService, new LogHintExtractor(),
+                new com.incidenttriage.redact.SensitiveDataRedactor(true));
     }
 
     @Test

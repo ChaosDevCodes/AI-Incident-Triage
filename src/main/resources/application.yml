@@ -73,6 +73,9 @@ triage:
     # it was not given. Only 15 pairs have a right runbook, so treat this as +/- 0.01.
     runbook-min-score: 0.70
 
+  redaction:
+    enabled: true   # mask passwords, tokens, keys, emails and card numbers before storing, embedding or prompting
+
   chunking:
     max-chars: 800      # ~200 tokens per runbook chunk
     overlap-chars: 100  # shared text between neighbouring chunks of a long section

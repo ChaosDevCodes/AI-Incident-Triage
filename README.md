@@ -241,6 +241,13 @@ a real import returns 503 and writes nothing; `dryRun=true` still works. If Olla
 `notIndexed` counts the incidents that were saved but not embedded: run `POST /api/admin/reindex`.
 Imported incidents get today's date as their creation time, because the API has no field for the original timestamp.
 
+## Privacy: secrets are masked before storage
+
+Logs often contain credentials. Before an incident is stored, embedded or sent to the LLM, `SensitiveDataRedactor`
+replaces passwords and `key=value` secrets, bearer tokens, JWTs, cloud/VCS/Slack keys, URL credentials, private key
+blocks, emails and card numbers with placeholders such as `<SECRET>` and `<EMAIL>`. Turn it off with
+`triage.redaction.enabled=false`. It is pattern based, so it reduces the risk but is not a guarantee.
+
 ## Configuration (`application.yml`)
 
 | Property | Default | Meaning |
