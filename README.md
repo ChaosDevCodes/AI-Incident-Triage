@@ -1,12 +1,13 @@
 # AI Incident Triage Assistant
 
-A Spring Boot REST service for on-call engineers. It ingests production incidents (logs and stack traces), finds
-similar past incidents using embeddings, and uses a local LLM with retrieval over past incidents and runbooks to
-suggest a likely root cause and fixes, **with references to the sources it used**. If nothing relevant is retrieved it
-says "insufficient data" instead of guessing.
+A local-first incident triage assistant for on-call engineers. The Spring Boot API and Angular UI let you submit incident
+logs, search past incidents and runbooks by meaning, and request a suggested root cause and next steps. Triage answers
+include references to the retrieved evidence; when there is not enough relevant context, the assistant says
+"insufficient data" rather than inventing an answer.
 
-Everything is free and local: Ollama (models), PostgreSQL + pgvector (Docker), Testcontainers, GitHub Actions.
-No paid APIs, no cloud, all demo data is synthetic.
+The default setup uses Ollama for chat and embeddings and PostgreSQL + pgvector for storage, so no paid AI API is
+required. The included demo incidents and runbooks are synthetic. By default these services run locally; changing
+`OLLAMA_URL` or `DB_URL` can send or store incident data on other systems.
 
 ## What it does
 
@@ -22,6 +23,13 @@ No paid APIs, no cloud, all demo data is synthetic.
 | See service/severity detected in an incident's logs (read-only) | `GET /api/incidents/{id}/suggestions` |
 | Import real incidents from a `.csv` or `.json` file (validate first with `dryRun=true`) | `POST /api/incidents/import` |
 | Load 30 synthetic incidents and 3 runbooks; repair the search index | `POST /api/admin/seed`, `POST /api/admin/reindex` |
+
+## Typical workflow
+
+1. Add operational context by uploading runbooks and importing resolved incidents.
+2. Submit an incident with the relevant log lines and stack trace.
+3. Review similar incidents, then run triage to get evidence-linked suggestions.
+4. Confirm the actual root cause and fix. Recording the resolution makes it available as context for future incidents.
 
 ## Web UI (Angular)
 
@@ -247,17 +255,10 @@ Imported incidents get today's date as their creation time, because the API has 
 | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `OLLAMA_URL` | localhost values | environment overrides |
 | `SPRING_PROFILES_ACTIVE=json` | off | one JSON object per log line |
 
-The similarity thresholds were **calibrated on real `nomic-embed-text` scores** using 40 synthetic incidents in 8 failure
-categories (same category = related; wording differs, they are not paraphrases):
-
-- Incidents (0.68): same-category pairs score 0.54-0.81 (median 0.67); the highest unrelated pairs reach 0.70-0.74. At
-  0.68, 83% of incidents get at least one related result and lists are 90% precise. Lower thresholds add almost no
-  coverage but double the noise; higher ones empty most lists (at the earlier 0.72, 47% of incidents got no results).
-- Runbooks (0.70): the right runbook scores 0.68-0.85, wrong ones at most 0.70 (92% precision, 80% recall).
-
-Re-check them if you change the embedding model, the normalizer or the runbooks:
-`mvn test -Dtest=ThresholdCalibrationOllamaIT -Deval.ollama=true` prints the score distributions and fails if the
-configured thresholds stop meeting the targets.
+The similarity thresholds are tuned for the default `nomic-embed-text` model and the included data. Embedding models
+and incident collections produce different scores, so evaluate and adjust the thresholds if you change the model,
+normalization, or runbooks. The optional calibration test prints score distributions:
+`mvn test -Dtest=ThresholdCalibrationOllamaIT -Deval.ollama=true`.
 
 ## Tests
 
@@ -267,12 +268,10 @@ mvn verify       # unit + integration tests + coverage gate (needs Docker runnin
 
 | Layer | What | How |
 |---|---|---|
-| Unit | log normalization, chunking, prompt building, LLM JSON parsing/validation (including malformed output), triage orchestration, retrieval, similarity, seed, vector adapter | JUnit 5 + Mockito; the LLM and vector store are mocked |
-| Integration | submit -> similar -> triage -> resolve, runbook upload and rollback, error handling, seeding, log contents | Spring Boot Test + Testcontainers (`pgvector/pgvector:pg16`) with a **deterministic fake embedding** and a **stub chat model** |
-| Threshold calibration | 40 incidents in 8 categories scored with the real model; unit-tested `ThresholdSelector` (precision-floor rule, AUC) runs in CI | `ThresholdCalibrationOllamaIT` (opt-in, needs Ollama) |
-| Retrieval evaluation | 10 labelled incidents (5 similar pairs) + 3 runbooks: is the right partner in the top 3? recall@3 and MRR, with a score table | `RetrievalEvaluationIT` (fake embedding, runs in CI); `RetrievalEvaluationOllamaIT` (real Ollama, opt-in) |
-| Frontend | 50 Jasmine/Karma specs: API client, error formatting, list/filters, form, import page (dry run, report, errors, double-click guard), detail page (similar, triage incl. insufficient data and errors, resolution) | `HttpTestingController` replaces the backend; runs in CI |
-| Coverage gate | JaCoCo: service package at least 90% lines and 80% branches (currently 100% / 92%) | enforced in `mvn verify` and in CI |
+| Backend | Unit and integration coverage for incident flows, retrieval, runbooks, imports, API errors, and persistence | JUnit 5, Mockito, Spring Boot Test, and Testcontainers; AI services are stubbed for repeatable tests |
+| Retrieval evaluation | Checks whether known related incidents and runbooks are retrieved | Runs with deterministic test embeddings; optional real-Ollama evaluations are available |
+| Frontend | API client and incident list, form, import, and detail-screen behavior | Jasmine/Karma with mocked HTTP; runs in CI |
+| Coverage gate | Service-layer minimums of 90% line and 80% branch coverage | Enforced by `mvn verify` and CI |
 
 ## CI
 
@@ -295,16 +294,14 @@ src/main/resources/
   db/migration/  Flyway SQL        seed/  incidents.json + runbooks (synthetic)
 ```
 
-## Honest status
+## Scope and data handling
 
-- Verified with the real models (`llama3.2`, `nomic-embed-text` via Ollama 0.40 on a 18 GB Mac): retrieval evaluation
-  recall@3 = 1.00 and MRR = 1.00; seeding takes about 2 seconds; a triage call takes 7-10 seconds and returned valid
-  JSON on the first attempt, citing a retrieved incident and a retrieved runbook chunk.
-- Running the real model found a bug the fake embedding could not: with the original runbook threshold (0.45) an
-  unrelated incident still pulled in three runbook chunks, the model cited an id it was not given, and the user got a
-  502. Raising the thresholds from the measured scores fixed it: that incident now gets "insufficient data" with no
-  model call.
-- Answer *quality* was checked on one case by reading it, not measured: the 3B model's answers are plausible and
-  grounded but generic. Confidence tends to be LOW or MEDIUM.
-- The GitHub Actions workflow is syntax-checked but not run on GitHub.
-- No authentication, and the admin endpoints are open: this is a local demo.
+This project is intended for local development and demonstrations, not as a production incident-management service.
+It has no authentication or authorization, and its administrative endpoints are open. Do not expose it to an
+untrusted network.
+
+Incident logs, stack traces, imported files, and uploaded runbooks may contain sensitive information. Use synthetic or
+appropriately sanitized data unless you have approval to process the source material. PostgreSQL stores incident and
+runbook content, and Ollama receives text for embedding and triage; both use local URLs by default, but can be pointed
+at remote services through configuration. Review data retention, access controls, and service locations before using
+real incident data.
