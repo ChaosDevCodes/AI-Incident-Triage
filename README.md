@@ -243,6 +243,27 @@ a real import returns 503 and writes nothing; `dryRun=true` still works. If Olla
 `notIndexed` counts the incidents that were saved but not embedded: run `POST /api/admin/reindex`.
 Imported incidents get today's date as their creation time, because the API has no field for the original timestamp.
 
+## Live triage (streaming)
+
+`POST /api/incidents/{id}/triage/stream` answers with Server-Sent Events: `status` (retrieving, generating, retrying),
+`token` (the model's raw reply piece by piece), then one `result` (the same validated JSON as the normal endpoint) or
+`error`. The incident page has a **Run live** button next to **Run triage**. The raw tokens are only progress: the
+answer you act on is the validated `result`. The normal endpoint is unchanged.
+
+## Metrics and dashboards
+
+`/actuator/prometheus` exposes `triage_requests_total{outcome}`, `triage_duration_seconds` and
+`triage_llm_duration_seconds` (plus the standard JVM and HTTP metrics). Only outcomes and timings are recorded, never
+incident text. `docker compose --profile monitoring up -d` starts Prometheus and Grafana; add a Prometheus data source
+(`http://prometheus:9090`) and import `ops/grafana/triage-dashboard.json`.
+
+## API keys
+
+Off by default (open local demo). Set `TRIAGE_API_KEY` to require `X-API-Key` on every `/api/**` call, and
+`TRIAGE_ADMIN_KEY` to protect `/api/admin/**` separately. Health, metrics and webhooks are not covered (webhooks use
+their own token). The UI sends the key from `localStorage.triageApiKey`. A shared key is basic protection for a
+trusted network, not user accounts: put it behind HTTPS and an identity-aware proxy for anything more.
+
 ## Measuring triage accuracy
 
 Every triage answer is stored (`triage_runs`). After a triage, the incident page asks "Was this answer right?" (Yes,

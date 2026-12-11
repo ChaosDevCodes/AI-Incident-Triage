@@ -29,4 +29,26 @@ public class SpringAiLlmClient implements LlmClient {
             throw new LlmUnavailableException("The language model call failed: " + e.getMessage(), e);
         }
     }
+
+    @Override
+    public String stream(String systemPrompt, String userPrompt, java.util.function.Consumer<String> onToken) {
+        StringBuilder whole = new StringBuilder();
+        try {
+            chatModel.stream(new Prompt(List.of(new SystemMessage(systemPrompt), new UserMessage(userPrompt))))
+                    .toIterable()
+                    .forEach(chunk -> {
+                        if (chunk.getResult() == null || chunk.getResult().getOutput() == null) {
+                            return;
+                        }
+                        String piece = chunk.getResult().getOutput().getText();
+                        if (piece != null && !piece.isEmpty()) {
+                            whole.append(piece);
+                            onToken.accept(piece);
+                        }
+                    });
+        } catch (RuntimeException e) {
+            throw new LlmUnavailableException("The language model call failed: " + e.getMessage(), e);
+        }
+        return whole.toString();
+    }
 }

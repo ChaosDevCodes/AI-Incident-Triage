@@ -13,4 +13,16 @@ public interface LlmClient {
      * @throws LlmUnavailableException if the model could not be reached or failed
      */
     String complete(String systemPrompt, String userPrompt);
+
+    /**
+     * Like {@link #complete} but hands each piece of the reply to {@code onToken} as it is produced, and still
+     * returns the whole reply. The default does not stream: it delivers the full reply as one piece.
+     */
+    default String stream(String systemPrompt, String userPrompt, java.util.function.Consumer<String> onToken) {
+        String reply = complete(systemPrompt, userPrompt);
+        if (reply != null) {
+            onToken.accept(reply);
+        }
+        return reply;
+    }
 }

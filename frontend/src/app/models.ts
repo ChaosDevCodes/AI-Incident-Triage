@@ -147,3 +147,10 @@ export interface TriageStats {
   averageOverlap: number | null;
   byService: ServiceStats[];
 }
+
+/** One event of the live triage stream (POST /api/incidents/{id}/triage/stream). */
+export type TriageStreamEvent =
+  | { event: 'status'; data: { step: 'retrieving' | 'generating' | 'retrying' } }
+  | { event: 'token'; data: { text: string } }
+  | { event: 'result'; data: TriageResult }
+  | { event: 'error'; data: { message: string } };

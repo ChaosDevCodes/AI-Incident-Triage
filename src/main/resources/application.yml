@@ -79,6 +79,12 @@ triage:
     rescue-margin: 0.05  # incidents this far below min-score are kept if they also match on keywords
     rrf-k: 60            # reciprocal rank fusion constant
 
+  security:
+    # Both empty = open local demo. With api-key set, every /api/** call (except webhooks) needs the X-API-Key header.
+    # admin-key, if set, protects /api/admin/** on its own.
+    api-key: ${TRIAGE_API_KEY:}
+    admin-key: ${TRIAGE_ADMIN_KEY:}
+
   redaction:
     enabled: true   # mask passwords, tokens, keys, emails and card numbers before storing, embedding or prompting
 
@@ -95,4 +101,4 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus

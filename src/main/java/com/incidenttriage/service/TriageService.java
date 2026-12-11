@@ -31,11 +31,13 @@ public class TriageService {
     private final LlmClient llmClient;
     private final TriageResponseParser parser;
     private final TriageRunService runService;
+    private final TriageMetrics metrics;
 
     public TriageService(IncidentService incidentService, RetrievalService retrievalService,
                          PromptBuilder promptBuilder, LlmClient llmClient, TriageResponseParser parser,
-                         TriageRunService runService) {
+                         TriageRunService runService, TriageMetrics metrics) {
         this.runService = runService;
+        this.metrics = metrics;
         this.incidentService = incidentService;
         this.retrievalService = retrievalService;
         this.promptBuilder = promptBuilder;
@@ -44,8 +46,14 @@ public class TriageService {
     }
 
     public TriageResult triage(UUID incidentId) {
+        return triage(incidentId, TriageListener.NONE);
+    }
+
+    /** Same as {@link #triage(UUID)}, reporting progress to {@code listener} (and streaming the model's reply). */
+    public TriageResult triage(UUID incidentId, TriageListener listener) {
         long start = System.nanoTime();
         Incident incident = incidentService.get(incidentId);
+        listener.status("retrieving");
         RetrievalResult retrieval = retrievalService.retrieve(incident);
 
         // Anti-hallucination gate #1: with nothing to ground on, an LLM would just invent a plausible cause.
@@ -59,8 +67,17 @@ public class TriageService {
         long llmNanos = 0;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             BuiltPrompt toSend = problem == null ? prompt : promptBuilder.withCorrection(prompt, problem);
+            listener.status(attempt == 1 ? "generating" : "retrying");
             long llmStart = System.nanoTime();
-            String raw = llmClient.complete(toSend.system(), toSend.user());
+            String raw;
+            try {
+                raw = listener == TriageListener.NONE
+                        ? llmClient.complete(toSend.system(), toSend.user())
+                        : llmClient.stream(toSend.system(), toSend.user(), listener::token);
+            } catch (RuntimeException e) {
+                metrics.triage("LLM_UNAVAILABLE", System.nanoTime() - start, System.nanoTime() - llmStart);
+                throw e;
+            }
             llmNanos += System.nanoTime() - llmStart;
             try {
                 TriageResult result = parser.parse(raw);
@@ -92,6 +109,7 @@ public class TriageService {
     /** One structured line per triage: what was retrieved, how many LLM attempts, where the time went. */
     private void logSummary(UUID incidentId, String outcome, int attempts, RetrievalResult retrieval,
                             long llmNanos, long startNanos) {
+        metrics.triage(outcome, System.nanoTime() - startNanos, llmNanos);
         log.atInfo().setMessage("triage completed")
                 .addKeyValue("incidentId", incidentId)
                 .addKeyValue("outcome", outcome)

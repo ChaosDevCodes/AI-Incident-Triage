@@ -48,7 +48,8 @@ class TriageServiceTest {
     @BeforeEach
     void setUp() {
         service = new TriageService(incidentService, retrievalService, new PromptBuilder(),
-                llmClient, new TriageResponseParser(new ObjectMapper()), runService);
+                llmClient, new TriageResponseParser(new ObjectMapper()), runService,
+                new TriageMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
         current = new Incident("orders-api", Severity.HIGH, "Checkout timing out", "log", null, "n");
         past = new Incident("orders-api", Severity.HIGH, "Pool exhausted", null, null, "pool");
         past.resolve("slow query", "add index");
