@@ -31,13 +31,15 @@ class IncidentServiceTest {
 
     @Mock IncidentRepository repository;
     @Mock SimilarityService similarityService;
+    @Mock TriageRunService triageRunService;
 
     IncidentService service;
 
     @BeforeEach
     void setUp() {
         // LogNormalizer is a pure function, so we use the real one instead of mocking it.
-        service = new IncidentService(repository, new LogNormalizer(), similarityService, new LogHintExtractor());
+        service = new IncidentService(repository, new LogNormalizer(), similarityService, new LogHintExtractor(),
+                new com.incidenttriage.redact.SensitiveDataRedactor(true), triageRunService);
     }
 
     @Test
@@ -223,5 +225,18 @@ class IncidentServiceTest {
 
         assertThat(stored.indexed()).isFalse();
         assertThat(stored.incident().getId()).isNotNull();
+    }
+
+    @Test
+    void resolutionTextIsRedactedBeforeItIsStored() {
+        Incident incident = new Incident("orders", Severity.HIGH, "t", "l", null, "n");
+        org.mockito.Mockito.when(repository.findById(incident.getId())).thenReturn(java.util.Optional.of(incident));
+        org.mockito.Mockito.when(repository.save(org.mockito.ArgumentMatchers.any(Incident.class)))
+                .thenAnswer(i -> i.getArgument(0));
+
+        Incident saved = service.resolve(incident.getId(), "bad password=hunter2 in config", "rotated key AKIAIOSFODNN7EXAMPLE");
+
+        org.assertj.core.api.Assertions.assertThat(saved.getRootCause()).isEqualTo("bad password=<SECRET> in config");
+        org.assertj.core.api.Assertions.assertThat(saved.getResolutionFix()).isEqualTo("rotated key <SECRET>");
     }
 }

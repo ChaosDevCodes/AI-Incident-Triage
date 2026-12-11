@@ -6,3 +6,4 @@ target/
 .env
 docs/
 README.md
+frontend/

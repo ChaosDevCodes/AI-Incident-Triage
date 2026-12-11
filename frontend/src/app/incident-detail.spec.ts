@@ -3,7 +3,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { IncidentDetail } from './incident-detail';
-import { LogHints } from './models';
+import { Subject } from 'rxjs';
+import { IncidentApi } from './incident-api';
+import { LogHints, TriageStreamEvent } from './models';
 import { API_BASE_URL } from './api-config';
 import { all, incident, setValue, similar, text, triageResult } from './testing';
 
@@ -114,6 +116,83 @@ describe('IncidentDetail', () => {
         'Move reports to a read replica',
       ]);
       expect(text(fixture, '.triage .confidence')).toContain('MEDIUM');
+    });
+
+    it('shows live progress while streaming and then the validated answer', async () => {
+      await open();
+      const api = TestBed.inject(IncidentApi);
+      const stream = new Subject<TriageStreamEvent>();
+      spyOn(api, 'triageStream').and.returnValue(stream);
+
+      (fixture.nativeElement.querySelector('button.run-live') as HTMLButtonElement).click();
+      stream.next({ event: 'status', data: { step: 'generating' } });
+      stream.next({ event: 'token', data: { text: '{"likely' } });
+      await settle();
+      expect(text(fixture, '.live-status')).toContain('generating');
+      expect(text(fixture, '.live-text')).toContain('{"likely');
+
+      stream.next({ event: 'result', data: triageResult() });
+      stream.complete();
+      await settle();
+
+      expect(fixture.nativeElement.querySelector('.live-text')).toBeNull();
+      expect(text(fixture, '.triage .root-cause')).toContain('A slow query held every connection');
+    });
+
+    it('shows an error event from the stream', async () => {
+      await open();
+      const api = TestBed.inject(IncidentApi);
+      const stream = new Subject<TriageStreamEvent>();
+      spyOn(api, 'triageStream').and.returnValue(stream);
+
+      (fixture.nativeElement.querySelector('button.run-live') as HTMLButtonElement).click();
+      stream.next({ event: 'error', data: { message: 'model is down' } });
+      stream.complete();
+      await settle();
+
+      expect(text(fixture, '.triage .error')).toContain('model is down');
+    });
+
+    it('lets the engineer rate the answer and confirms it', async () => {
+      await open();
+      await clickTriage();
+      http.expectOne('/api/incidents/inc-1/triage').flush(triageResult());
+      await settle();
+
+      (fixture.nativeElement.querySelector('.feedback .fb-partial') as HTMLButtonElement).click();
+      const req = http.expectOne('/api/incidents/inc-1/triage/feedback');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ verdict: 'PARTIAL' });
+      req.flush(null);
+      await settle();
+
+      expect(text(fixture, '.feedback-thanks')).toContain('partial');
+      expect(fixture.nativeElement.querySelector('.feedback .fb-correct')).toBeNull();
+    });
+
+    it('shows the error and keeps the buttons when rating fails', async () => {
+      await open();
+      await clickTriage();
+      http.expectOne('/api/incidents/inc-1/triage').flush(triageResult());
+      await settle();
+
+      (fixture.nativeElement.querySelector('.feedback .fb-incorrect') as HTMLButtonElement).click();
+      http.expectOne('/api/incidents/inc-1/triage/feedback').flush({ message: 'nope' }, { status: 409, statusText: 'Conflict' });
+      await settle();
+
+      expect(text(fixture, '.feedback .error')).toContain('nope');
+      expect(fixture.nativeElement.querySelector('.feedback .fb-incorrect')).not.toBeNull();
+    });
+
+    it('does not ask for a rating when there was not enough data to answer', async () => {
+      await open();
+      await clickTriage();
+      http.expectOne('/api/incidents/inc-1/triage').flush(
+        triageResult({ likelyRootCause: 'insufficient data', suggestedFixes: [], confidence: 'NONE', references: [] }),
+      );
+      await settle();
+
+      expect(fixture.nativeElement.querySelector('.feedback')).toBeNull();
     });
 
     it('makes incident references clickable and shows runbook references as plain labelled text', async () => {

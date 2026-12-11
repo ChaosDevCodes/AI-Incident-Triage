@@ -115,3 +115,79 @@ export interface ImportRowError {
   row: number;
   message: string;
 }
+
+export type TriageVerdict = 'CORRECT' | 'PARTIAL' | 'INCORRECT';
+
+export interface TriageFeedbackRequest {
+  verdict: TriageVerdict;
+  comment?: string;
+}
+
+export interface ServiceStats {
+  service: string;
+  runs: number;
+  rated: number;
+  /** 0..1, null until at least one answer for the service is rated */
+  accuracy: number | null;
+}
+
+/** GET /api/stats/triage */
+export interface TriageStats {
+  totalRuns: number;
+  insufficientData: number;
+  insufficientDataRate: number | null;
+  rated: number;
+  correct: number;
+  partial: number;
+  incorrect: number;
+  /** (correct + 0.5 * partial) / rated; null before any rating */
+  accuracy: number | null;
+  comparedWithResolution: number;
+  /** mean word overlap between the suggestion and the real root cause, 0..1 */
+  averageOverlap: number | null;
+  byService: ServiceStats[];
+}
+
+/** One event of the live triage stream (POST /api/incidents/{id}/triage/stream). */
+export type TriageStreamEvent =
+  | { event: 'status'; data: { step: 'retrieving' | 'generating' | 'retrying' } }
+  | { event: 'token'; data: { text: string } }
+  | { event: 'result'; data: TriageResult }
+  | { event: 'error'; data: { message: string } };
+
+export interface ClusterMember {
+  incidentId: string;
+  title: string;
+  service: string | null;
+  createdAt: string;
+}
+
+/** Open incidents that look like one outage. */
+export interface IncidentCluster {
+  size: number;
+  strongestLink: number;
+  services: string[];
+  members: ClusterMember[];
+}
+
+export interface TrendReport {
+  days: number;
+  total: number;
+  open: number;
+  resolved: number;
+  averageResolutionHours: number | null;
+  byService: { service: string; incidents: number }[];
+  weekly: { weekStart: string; created: number; resolved: number; averageResolutionHours: number | null }[];
+  recurringCauses: { rootCause: string; occurrences: number; services: string[] }[];
+}
+
+export interface RunbookGap {
+  total: number;
+  byService: { service: string; gaps: number }[];
+  incidents: { incidentId: string; title: string; service: string | null; status: IncidentStatus; detectedAt: string }[];
+}
+
+export interface RunbookDraft {
+  markdown: string;
+  basedOnIncidents: string[];
+}

@@ -9,6 +9,34 @@ The default setup uses Ollama for chat and embeddings and PostgreSQL + pgvector 
 required. The included demo incidents and runbooks are synthetic. By default these services run locally; changing
 `OLLAMA_URL` or `DB_URL` can send or store incident data on other systems.
 
+## At a glance
+
+![Incident page: similar past incidents, triage with references, and a rating](docs/img/incident-triage.png)
+
+*Screenshots use made-up sample data (the API is mocked), to show the screens.*
+
+| Insights | Triage accuracy |
+|---|---|
+| ![Insights: outage clusters, trends, runbook gaps](docs/img/insights.png) | ![Accuracy: verdicts, insufficient-data rate, per-service accuracy](docs/img/accuracy.png) |
+
+```mermaid
+flowchart LR
+    subgraph In[Where incidents come from]
+        UI[Web UI / API]
+        AM[Alertmanager and other tools]
+        SL[Slack /triage]
+    end
+    In --> RED[Redact secrets and PII]
+    RED --> STORE[(PostgreSQL + pgvector<br/>incidents, runbooks, triage runs)]
+    STORE --> RET[Hybrid retrieval<br/>vector + full-text, rank fusion]
+    RET --> LLM[Chat model<br/>Ollama, OpenAI-compatible or Anthropic]
+    LLM --> ANS[Validated answer with references<br/>or "insufficient data"]
+    ANS --> FB[Engineer verdict + real root cause]
+    FB --> ACC[Accuracy, trends, runbook gaps]
+    ACC -.improves.-> STORE
+    ANS --> OBS[Prometheus metrics, Grafana]
+```
+
 ## What it does
 
 | Capability | Endpoint |
@@ -19,9 +47,15 @@ required. The included demo incidents and runbooks are synthetic. By default the
 | Triage: retrieve incidents and runbook chunks, build a grounded prompt, call the LLM, return validated JSON | `POST /api/incidents/{id}/triage` |
 | Record the real root cause and fix, so future triage improves | `POST /api/incidents/{id}/resolution` |
 | Upload a runbook (`.md` / `.txt`): chunked and embedded | `POST /api/runbooks` |
+| Rate the latest triage answer (`CORRECT`, `PARTIAL`, `INCORRECT`) | `POST /api/incidents/{id}/triage/feedback` |
+| Triage accuracy: verdicts, "insufficient data" rate, overlap with real root causes, per service | `GET /api/stats/triage` |
 | Set service and/or severity of an incident afterwards | `PATCH /api/incidents/{id}` |
 | See service/severity detected in an incident's logs (read-only) | `GET /api/incidents/{id}/suggestions` |
 | Import real incidents from a `.csv` or `.json` file (validate first with `dryRun=true`) | `POST /api/incidents/import` |
+| Live triage over Server-Sent Events (progress, raw reply, then the validated result) | `POST /api/incidents/{id}/triage/stream` |
+| Groups of open incidents that look like one outage; trends; incidents no runbook covers | `GET /api/insights/clusters`, `/trends`, `/runbook-gaps` |
+| Draft a runbook (Markdown) from resolved incidents | `POST /api/incidents/{id}/runbook-draft` |
+| Open incidents from Alertmanager or any tool; Slack `/triage` command | `POST /api/webhooks/alertmanager`, `/generic`, `/slack` |
 | Load 30 synthetic incidents and 3 runbooks; repair the search index | `POST /api/admin/seed`, `POST /api/admin/reindex` |
 
 ## Typical workflow
@@ -40,6 +74,9 @@ A small Angular 21 app in `frontend/` (standalone components, signals, plain CSS
 - **Import:** upload a `.csv` or `.json` file. *Check file* is a dry run that saves nothing; *Import* saves, and both show the report (counts and row-numbered problems).
 - **Incident detail:** similar past incidents with scores, a **Run triage** button (root cause, fixes, confidence, clickable
   references, and a clear "not enough data" message), and a form to record the resolution.
+- **Run live:** the same triage, shown as it is produced. **Was this answer right?** buttons rate the answer.
+- **Insights:** likely-same-outage clusters, trends, recurring root causes, and runbook gaps with a "Draft runbook" action.
+- **Accuracy:** verdict-based accuracy, "insufficient data" rate, overlap with real root causes, per service.
 - Loading and error states everywhere. Error messages show the backend's text and request id.
 
 ```bash
@@ -101,6 +138,17 @@ sequenceDiagram
         T-->>U: validated JSON, or 502 if still invalid
     end
 ```
+
+## One-command start (Docker)
+
+```bash
+./start.sh        # PostgreSQL + Ollama (downloads the models once) + backend + UI
+# then, in another terminal, load the demo data and open http://localhost:4200
+curl -X POST localhost:8080/api/admin/seed
+```
+
+The first run builds two images and downloads a few GB of models. This path has not been exercised in the environment
+where it was written (no Docker there), so treat a failure as a bug to report. The manual steps below are the tested route.
 
 ## Run it locally
 
@@ -241,6 +289,107 @@ a real import returns 503 and writes nothing; `dryRun=true` still works. If Olla
 `notIndexed` counts the incidents that were saved but not embedded: run `POST /api/admin/reindex`.
 Imported incidents get today's date as their creation time, because the API has no field for the original timestamp.
 
+## Opening incidents from monitoring and Slack
+
+Disabled until you configure a secret.
+
+```bash
+export TRIAGE_WEBHOOK_TOKEN=change-me
+
+# Prometheus Alertmanager: add a webhook receiver pointing at this URL, with the header below.
+#   url: http://<host>:8080/api/webhooks/alertmanager     http_config: { authorization / custom header X-Webhook-Token }
+# Only firing alerts create incidents (service from the service/app/job/namespace label, severity from the severity label).
+# A redelivered alert with the same fingerprint is skipped while its incident is open; resolving the incident frees the key.
+
+# Anything else (PagerDuty rules, Sentry, Grafana, scripts): one JSON incident
+curl -s -X POST localhost:8080/api/webhooks/generic -H 'X-Webhook-Token: change-me' -H 'Content-Type: application/json' \
+  -d '{"title":"Disk full on db-1","service":"db","severity":"HIGH","logText":"no space left on device"}'
+```
+
+**Slack:** create a Slack app with a slash command `/triage` whose request URL is
+`https://<public-host>/api/webhooks/slack`, set `SLACK_SIGNING_SECRET` to the app's signing secret and
+`TRIAGE_PUBLIC_URL` to where the UI is served (for links). `/triage <paste the error>` opens an incident, acknowledges at
+once (Slack allows 3 seconds) and posts the root cause, fixes and a link into the channel when triage finishes. Requests
+are verified with Slack's signature (and rejected after 5 minutes); replies are only sent to `hooks.slack.com`. Slack must
+be able to reach the server, so a local demo needs a tunnel.
+
+## Choosing the model
+
+Triage answers come from local Ollama by default. Set `TRIAGE_LLM_PROVIDER` to switch only the chat model (embeddings stay
+on Ollama, so stored vectors keep one size):
+
+| Provider | Settings |
+|---|---|
+| `ollama` (default) | `spring.ai.ollama.*`; nothing leaves your machine |
+| `openai` | `TRIAGE_LLM_API_KEY`, optional `TRIAGE_LLM_MODEL` (default `gpt-4o-mini`) and `TRIAGE_LLM_BASE_URL` for OpenAI-compatible servers such as vLLM or LM Studio |
+| `anthropic` | `TRIAGE_LLM_API_KEY` (required), optional `TRIAGE_LLM_MODEL` (default `claude-haiku-5-5`) |
+
+A hosted provider receives the incident text. Secrets are masked first (see "Privacy"), but check that sending your data
+to that provider is allowed. The live-streaming endpoint falls back to one piece for these providers.
+
+## Insights: outages, trends and runbook gaps
+
+The **Insights** page (and `/api/insights/*`) turns the incident history into three views:
+
+- **Clusters** (`GET /api/insights/clusters`): open incidents from the last 24 hours whose similarity is at least
+  `triage.insights.cluster-threshold` (0.85) are grouped, single-link, so twenty alerts for one outage read as one item.
+  Each incident costs one similarity search, so at most `cluster-max-incidents` (100) are examined.
+- **Trends** (`GET /api/insights/trends?days=30`): volume per service and week, average time to resolve, and root causes
+  recorded on two or more resolved incidents ("this keeps coming back"). Causes are matched after lower-casing and
+  stripping punctuation, so differently worded causes count separately.
+- **Runbook gaps** (`GET /api/insights/runbook-gaps`): incidents whose latest triage said "insufficient data".
+  `POST /api/incidents/{id}/runbook-draft` writes a Markdown runbook from that incident's resolution and the closest
+  resolved incidents. It refuses when nothing is resolved yet, and saves nothing: review it, then upload it as a runbook.
+
+## Live triage (streaming)
+
+`POST /api/incidents/{id}/triage/stream` answers with Server-Sent Events: `status` (retrieving, generating, retrying),
+`token` (the model's raw reply piece by piece), then one `result` (the same validated JSON as the normal endpoint) or
+`error`. The incident page has a **Run live** button next to **Run triage**. The raw tokens are only progress: the
+answer you act on is the validated `result`. The normal endpoint is unchanged.
+
+## Metrics and dashboards
+
+`/actuator/prometheus` exposes `triage_requests_total{outcome}`, `triage_duration_seconds` and
+`triage_llm_duration_seconds` (plus the standard JVM and HTTP metrics). Only outcomes and timings are recorded, never
+incident text. `docker compose --profile monitoring up -d` starts Prometheus and Grafana; add a Prometheus data source
+(`http://prometheus:9090`) and import `ops/grafana/triage-dashboard.json`.
+
+## API keys
+
+Off by default (open local demo). Set `TRIAGE_API_KEY` to require `X-API-Key` on every `/api/**` call, and
+`TRIAGE_ADMIN_KEY` to protect `/api/admin/**` separately. Health, metrics and webhooks are not covered (webhooks use
+their own token). The UI sends the key from `localStorage.triageApiKey`. A shared key is basic protection for a
+trusted network, not user accounts: put it behind HTTPS and an identity-aware proxy for anything more.
+
+## Measuring triage accuracy
+
+Every triage answer is stored (`triage_runs`). After a triage, the incident page asks "Was this answer right?" (Yes,
+Partly, No). When the incident is later resolved, the suggested root cause is also compared with the real one by word
+overlap (F1). The **Accuracy** page in the UI and `GET /api/stats/triage` report accuracy (a partial counts as half),
+how often the model answered "insufficient data", the average overlap, and a per-service breakdown. Overlap measures
+wording, not meaning, so use it as a trend next to the human verdicts.
+
+## Hybrid retrieval
+
+Embeddings are good at meaning and weak at exact identifiers (`ORA-00054`, a class name, a hostname). Search therefore
+runs two ways and fuses them with reciprocal rank fusion: pgvector cosine similarity, and PostgreSQL full-text search
+over the same rows (`content_tsv`, migration V4). Reported scores stay cosine similarities. An incident up to
+`triage.hybrid.rescue-margin` below `min-score` is still returned if it also matches on keywords; runbooks are
+reordered but never rescued, because their threshold is tuned for precision. Set `triage.hybrid.enabled=false` for
+pure vector search. Limit: keyword matching only reorders and rescues incidents that are already among the vector
+candidates (the `candidate-pool` best by cosine, down to `rescue-margin` below the threshold). An incident that matches
+a keyword exactly but is far from the query in embedding space is not found, because it has no cosine score to report.
+The effect on recall@3 and MRR has not been measured yet: run `HybridBenchmarkOllamaIT` (see "Benchmarks") and record
+the numbers.
+
+## Privacy: secrets are masked before storage
+
+Logs often contain credentials. Before an incident is stored, embedded or sent to the LLM, `SensitiveDataRedactor`
+replaces passwords and `key=value` secrets, bearer tokens, JWTs, cloud/VCS/Slack keys, URL credentials, private key
+blocks, emails and card numbers with placeholders such as `<SECRET>` and `<EMAIL>`. Turn it off with
+`triage.redaction.enabled=false`. It is pattern based, so it reduces the risk but is not a guarantee.
+
 ## Configuration (`application.yml`)
 
 | Property | Default | Meaning |
@@ -270,7 +419,8 @@ mvn verify       # unit + integration tests + coverage gate (needs Docker runnin
 |---|---|---|
 | Backend | Unit and integration coverage for incident flows, retrieval, runbooks, imports, API errors, and persistence | JUnit 5, Mockito, Spring Boot Test, and Testcontainers; AI services are stubbed for repeatable tests |
 | Retrieval evaluation | Checks whether known related incidents and runbooks are retrieved | Runs with deterministic test embeddings; optional real-Ollama evaluations are available |
-| Frontend | API client and incident list, form, import, and detail-screen behavior | Jasmine/Karma with mocked HTTP; runs in CI |
+| Backend (no Docker needed) | Redaction, hybrid-search fusion, accuracy statistics, clustering, trends, runbook gaps, API-key filter, webhooks and Slack signature checking, LLM providers (against a local fake HTTP server) | JUnit 5 and Mockito; run with `mvn test -Dtest='*Test'` |
+| Frontend | API client and incident list, form, import, insights, accuracy and detail-screen behavior | Jasmine/Karma with mocked HTTP; runs in CI |
 | Coverage gate | Service-layer minimums of 90% line and 80% branch coverage | Enforced by `mvn verify` and CI |
 
 ## CI
@@ -283,9 +433,12 @@ then a Docker image build with `push: false`. There is no deploy job.
 ```
 src/main/java/com/incidenttriage/
   web/        controllers, request/response records, GlobalExceptionHandler, request-id and size-limit filters
-  service/    IncidentService, SimilarityService, RetrievalService, TriageService, RunbookService, SeedService
-  llm/        LlmClient (interface), SpringAiLlmClient, PromptBuilder, TriageResponseParser, TriageResult
-  vector/     VectorIndex (interface), SpringAiVectorIndex
+  service/    IncidentService, SimilarityService, RetrievalService, TriageService, RunbookService, SeedService,
+              TriageRunService (feedback, accuracy), ClusterService, TrendService, RunbookGapService
+  llm/        LlmClient (interface), SpringAiLlmClient, OpenAiCompatibleLlmClient, AnthropicLlmClient, PromptBuilder, ...
+  vector/     VectorIndex (interface), SpringAiVectorIndex, JdbcKeywordSearch, RankFusion
+  redact/     SensitiveDataRedactor         webhook/  Alertmanager, generic and Slack endpoints
+  ops/        Prometheus config and Grafana dashboard
   normalize/  LogNormalizer         chunk/  MarkdownChunker        seed/  demo-data loader
   domain/     entities and plain records     repository/  Spring Data repositories
 frontend/                           Angular UI (src/app: one file per screen + api client)
@@ -294,11 +447,29 @@ src/main/resources/
   db/migration/  Flyway SQL        seed/  incidents.json + runbooks (synthetic)
 ```
 
+## Benchmarks
+
+Numbers for this table come from a run, not from estimates. Cells marked "not run" are waiting for one. Reproduce with
+Ollama running and the models pulled:
+
+```bash
+mvn test -Dtest=HybridBenchmarkOllamaIT -Deval.ollama=true   # prints these two rows
+```
+
+| Embedding model | Search | recall@3 | MRR | median search ms |
+|---|---|---|---|---|
+| nomic-embed-text | pure vector | not run | not run | not run |
+| nomic-embed-text | hybrid (vector + full-text) | not run | not run | not run |
+
+The corpus is the 10 labelled incidents (5 similar pairs) and 3 runbooks used by `RetrievalEvaluationOllamaIT`, so it is
+small: a difference of one pair moves recall@3 by 0.1. Triage latency depends on the chat model and your hardware; read it
+from `triage_duration_seconds` on the Grafana dashboard rather than from a table here.
+
 ## Scope and data handling
 
 This project is intended for local development and demonstrations, not as a production incident-management service.
-It has no authentication or authorization, and its administrative endpoints are open. Do not expose it to an
-untrusted network.
+By default it has no authentication and its administrative endpoints are open. An optional shared API key (see "API
+keys") adds basic protection, but there are no user accounts or roles. Do not expose it to an untrusted network.
 
 Incident logs, stack traces, imported files, and uploaded runbooks may contain sensitive information. Use synthetic or
 appropriately sanitized data unless you have approval to process the source material. PostgreSQL stores incident and

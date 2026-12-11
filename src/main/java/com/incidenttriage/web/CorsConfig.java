@@ -19,7 +19,7 @@ public class CorsConfig implements WebMvcConfigurer {
         registry.addMapping("/api/**")
                 .allowedOrigins(properties.allowedOrigins().toArray(String[]::new))
                 .allowedMethods("GET", "POST", "OPTIONS")
-                .allowedHeaders("Content-Type", "X-Request-Id")
+                .allowedHeaders("Content-Type", "X-Request-Id", "X-API-Key") // X-API-Key: see ApiKeyFilter
                 .exposedHeaders("X-Request-Id")   // so the UI can show the id of a failed request
                 .maxAge(3600);                    // browsers may cache the preflight answer for an hour
     }

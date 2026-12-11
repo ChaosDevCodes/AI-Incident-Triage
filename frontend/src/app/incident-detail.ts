@@ -6,7 +6,7 @@ import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { describeError } from './api-error';
 import { IncidentApi } from './incident-api';
-import { ClassifyIncidentRequest, INSUFFICIENT_DATA, Incident, LogHints, SEVERITIES, Severity, SimilarIncident, TriageResult } from './models';
+import { ClassifyIncidentRequest, INSUFFICIENT_DATA, Incident, LogHints, SEVERITIES, Severity, SimilarIncident, TriageResult, TriageVerdict } from './models';
 import { notBlank } from './validators';
 
 @Component({
@@ -133,6 +133,13 @@ import { notBlank } from './validators';
         <button type="button" class="run-triage" (click)="runTriage()" [disabled]="triaging()">
           {{ triage() ? 'Run triage again' : 'Run triage' }}
         </button>
+        <button type="button" class="run-live" (click)="runLive()" [disabled]="triaging()">Run live</button>
+        @if (liveStatus(); as step) {
+          <p class="live-status" role="status">{{ step }}…</p>
+        }
+        @if (liveText(); as raw) {
+          <pre class="live-text">{{ raw }}</pre>
+        }
 
         @if (triaging()) {
           <p class="loading">Running triage… a local model can take several seconds.</p>
@@ -169,6 +176,19 @@ import { notBlank } from './validators';
                 </li>
               }
             </ul>
+            <div class="feedback">
+              @if (feedbackSent(); as sent) {
+                <p class="feedback-thanks" role="status">Thanks, recorded as {{ sent.toLowerCase() }}.</p>
+              } @else {
+                <span>Was this answer right?</span>
+                <button type="button" class="fb-correct" (click)="sendFeedback('CORRECT')" [disabled]="feedbackSending()">Yes</button>
+                <button type="button" class="fb-partial" (click)="sendFeedback('PARTIAL')" [disabled]="feedbackSending()">Partly</button>
+                <button type="button" class="fb-incorrect" (click)="sendFeedback('INCORRECT')" [disabled]="feedbackSending()">No</button>
+              }
+              @if (feedbackError(); as message) {
+                <p class="error" role="alert">{{ message }}</p>
+              }
+            </div>
           }
         }
       </section>
@@ -223,6 +243,11 @@ export class IncidentDetail {
   protected readonly triage = signal<TriageResult | null>(null);
   protected readonly triaging = signal(false);
   protected readonly triageError = signal<string | null>(null);
+  protected readonly liveStatus = signal<string | null>(null);
+  protected readonly liveText = signal('');
+  protected readonly feedbackSent = signal<TriageVerdict | null>(null);
+  protected readonly feedbackSending = signal(false);
+  protected readonly feedbackError = signal<string | null>(null);
 
   protected readonly severities = SEVERITIES;
   protected readonly hints = signal<LogHints | null>(null);
@@ -266,6 +291,7 @@ export class IncidentDetail {
     if (this.triaging()) return;
     this.triage.set(null);
     this.triageError.set(null);
+    this.resetFeedback();
     this.triaging.set(true);
     this.triageRequest = this.api.triage(this.id()).subscribe({
       next: (result) => {
@@ -277,6 +303,56 @@ export class IncidentDetail {
         this.triaging.set(false);
       },
     });
+  }
+
+  /** Same triage, shown as it is produced: steps, then the model's reply piece by piece, then the validated answer. */
+  protected runLive(): void {
+    if (this.triaging()) return;
+    this.triage.set(null);
+    this.triageError.set(null);
+    this.resetFeedback();
+    this.liveText.set('');
+    this.liveStatus.set('starting');
+    this.triaging.set(true);
+    this.triageRequest = this.api.triageStream(this.id()).subscribe({
+      next: (e) => {
+        if (e.event === 'status') this.liveStatus.set(e.data.step);
+        else if (e.event === 'token') this.liveText.update((t) => t + e.data.text);
+        else if (e.event === 'result') this.triage.set(e.data);
+        else this.triageError.set(e.data.message);
+      },
+      error: (err) => this.finishLive(describeError(err)),
+      complete: () => this.finishLive(null),
+    });
+  }
+
+  private finishLive(error: string | null): void {
+    if (error) this.triageError.set(error);
+    this.liveStatus.set(null);
+    this.liveText.set('');
+    this.triaging.set(false);
+  }
+
+  protected sendFeedback(verdict: TriageVerdict): void {
+    if (this.feedbackSending()) return;
+    this.feedbackSending.set(true);
+    this.feedbackError.set(null);
+    this.api.triageFeedback(this.id(), { verdict }).subscribe({
+      next: () => {
+        this.feedbackSent.set(verdict);
+        this.feedbackSending.set(false);
+      },
+      error: (err) => {
+        this.feedbackError.set(describeError(err));
+        this.feedbackSending.set(false);
+      },
+    });
+  }
+
+  private resetFeedback(): void {
+    this.feedbackSent.set(null);
+    this.feedbackSending.set(false);
+    this.feedbackError.set(null);
   }
 
   /** Copies a detected value into the form. The user still has to press Save. */
@@ -350,6 +426,9 @@ export class IncidentDetail {
     this.triage.set(null);
     this.triageError.set(null);
     this.triaging.set(false);
+    this.liveStatus.set(null);
+    this.liveText.set('');
+    this.resetFeedback();
     this.resolveError.set(null);
     this.resolutionForm.reset();
     this.classifyForm.reset();

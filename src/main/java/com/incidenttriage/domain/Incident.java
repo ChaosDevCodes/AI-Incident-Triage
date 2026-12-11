@@ -49,6 +49,9 @@ public class Incident {
 
     private Instant resolvedAt;
 
+    /** Idempotency key for incidents opened by a tool; null for incidents entered by hand. */
+    private String sourceRef;
+
     protected Incident() {
         // required by JPA
     }
@@ -81,7 +84,11 @@ public class Incident {
         this.resolutionFix = resolutionFix;
         this.status = IncidentStatus.RESOLVED;
         this.resolvedAt = Instant.now();
+        this.sourceRef = null; // the key only dedupes while the incident is open: a later firing is a new incident
     }
+
+    public void setSourceRef(String sourceRef) { this.sourceRef = sourceRef; }
+    public String getSourceRef() { return sourceRef; }
 
     public UUID getId() { return id; }
     public String getService() { return service; }

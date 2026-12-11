@@ -25,7 +25,7 @@ services:
   # If you use the ollama profile below instead, start with:  OLLAMA_URL=http://ollama:11434 docker compose --profile app --profile ollama up --build
   app:
     build: .
-    profiles: ["app"]
+    profiles: ["app", "full"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -45,11 +45,56 @@ services:
   #   docker compose exec ollama ollama pull nomic-embed-text
   ollama:
     image: ollama/ollama:latest
-    profiles: ["ollama"]
+    profiles: ["ollama", "full"]
     ports:
       - "11434:11434"
     volumes:
       - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Part of the "full" profile: downloads the two models once (a few GB), then exits. Later starts are instant.
+  ollama-init:
+    image: ollama/ollama:latest
+    profiles: ["full"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c", "ollama pull llama3.2 && ollama pull nomic-embed-text"]
+    restart: "no"
+
+  # The Angular UI on http://localhost:4200 (the origin the API allows through CORS). Part of the "full" profile.
+  frontend:
+    build: ./frontend
+    profiles: ["full"]
+    depends_on: [app]
+    ports:
+      - "4200:80"
+
+  # Optional: Prometheus + Grafana for the app's metrics.
+  #   docker compose --profile monitoring up -d      then open http://localhost:3000 (admin / admin)
+  # In Grafana add a Prometheus data source with URL http://prometheus:9090 and import ops/grafana/triage-dashboard.json.
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["monitoring"]
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ["monitoring"]
+    depends_on: [prometheus]
+    ports:
+      - "3000:3000"
 
 volumes:
   pgdata:

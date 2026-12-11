@@ -113,3 +113,20 @@ form.classify-form { display: grid; gap: 0.5rem; max-width: 28rem; margin: 0.75r
 .suggestions ul { list-style: none; margin: 0.25rem 0 0; padding: 0; }
 .suggestions li { padding: 0.2rem 0; display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
 .suggestions button { padding: 0.1rem 0.6rem; }
+
+/* Live triage, feedback, insights and accuracy pages */
+.triage button + button { margin-left: 0.5rem; }
+.live-text { background: #101820; color: #cfe3ff; padding: 0.5rem 0.75rem; border-radius: 6px; max-height: 12rem; overflow: auto; white-space: pre-wrap; font-size: 0.8rem; }
+.feedback { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 1rem; }
+.feedback .error { flex-basis: 100%; margin: 0; }
+.cluster { margin: 0.5rem 0 1rem; }
+.cluster h3 .muted { margin-left: 0.75rem; text-transform: none; }
+.cluster ul, .gap-list, .recurring { list-style: none; padding: 0; margin: 0.25rem 0; }
+.cluster li, .gap-list li { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; padding: 0.25rem 0; }
+.gap-list li .draft { margin-left: auto; padding: 0.2rem 0.75rem; }
+.recurring li { padding: 0.2rem 0; }
+.draft-text { background: #f1f4f8; padding: 0.75rem; border-radius: 6px; white-space: pre-wrap; max-height: 24rem; overflow: auto; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem 1.5rem; margin: 0.5rem 0; }
+dl > div { display: flex; flex-direction: column; }
+dt { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+dd { margin: 0.1rem 0 0; font-size: 1.1rem; font-weight: 600; }

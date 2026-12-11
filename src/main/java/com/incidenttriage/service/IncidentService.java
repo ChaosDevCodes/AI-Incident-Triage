@@ -7,6 +7,7 @@ import com.incidenttriage.hints.LogHintExtractor;
 import com.incidenttriage.hints.LogHints;
 import com.incidenttriage.domain.Severity;
 import com.incidenttriage.normalize.LogNormalizer;
+import com.incidenttriage.redact.SensitiveDataRedactor;
 import com.incidenttriage.repository.IncidentRepository;
 import java.util.List;
 import java.util.Objects;
@@ -30,9 +31,14 @@ public class IncidentService {
     private final SimilarityService similarityService;
 
     private final LogHintExtractor hintExtractor;
+    private final SensitiveDataRedactor redactor;
+    private final TriageRunService triageRunService;
 
     public IncidentService(IncidentRepository repository, LogNormalizer normalizer,
-                           SimilarityService similarityService, LogHintExtractor hintExtractor) {
+                           SimilarityService similarityService, LogHintExtractor hintExtractor,
+                           SensitiveDataRedactor redactor, TriageRunService triageRunService) {
+        this.redactor = redactor;
+        this.triageRunService = triageRunService;
         this.repository = repository;
         this.normalizer = normalizer;
         this.similarityService = similarityService;
@@ -68,11 +74,16 @@ public class IncidentService {
 
     private Incident save(SubmitIncidentCommand command) {
         // Title + logs + stack trace together describe the incident; this is what we will embed later.
-        String combined = Stream.of(command.title(), command.logText(), command.stackTrace())
+        // Secrets and personal data are masked first, so they are never stored, embedded or sent to the LLM.
+        String title = redactor.redact(command.title());
+        String logText = redactor.redact(command.logText());
+        String stackTrace = redactor.redact(command.stackTrace());
+        String combined = Stream.of(title, logText, stackTrace)
                 .filter(Objects::nonNull)
                 .collect(Collectors.joining("\n"));
-        Incident incident = new Incident(command.service(), command.severity(), command.title(),
-                command.logText(), command.stackTrace(), normalizer.normalize(combined));
+        Incident incident = new Incident(command.service(), command.severity(), title,
+                logText, stackTrace, normalizer.normalize(combined));
+        incident.setSourceRef(command.sourceRef());
         return repository.save(incident);
     }
 
@@ -117,8 +128,17 @@ public class IncidentService {
         if (incident.getStatus() == IncidentStatus.RESOLVED) {
             throw new IncidentAlreadyResolvedException(id);
         }
-        incident.resolve(rootCause, fix);
-        return repository.save(incident);
+        // The resolution is later shown to the model and to hosted providers, so it is masked like the logs are.
+        incident.resolve(redactor.redact(rootCause), redactor.redact(fix));
+        Incident saved = repository.save(incident);
+        triageRunService.compareWithResolution(saved); // feeds the accuracy statistics
+        return saved;
+    }
+
+    /** True if an incident with this idempotency key already exists. */
+    @Transactional(readOnly = true)
+    public boolean existsBySourceRef(String sourceRef) {
+        return sourceRef != null && repository.existsBySourceRef(sourceRef);
     }
 
     @Transactional(readOnly = true)
